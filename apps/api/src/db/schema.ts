@@ -4,6 +4,7 @@ import {
   bigint,
   boolean,
   check,
+  foreignKey,
   index,
   integer,
   jsonb,
@@ -17,7 +18,15 @@ import {
 import { sql } from "drizzle-orm";
 import { user } from "./auth-schema.js";
 
-export type SupportedGithubEventName = "push" | "workflow_run";
+// -----------------------------------------------------------------------------
+// Shared domain types
+// -----------------------------------------------------------------------------
+
+export type SupportedGithubEventName =
+  | "push"
+  | "workflow_run"
+  | "deployment"
+  | "deployment_status";
 
 export type GithubEventSummary = Record<string, unknown>;
 
@@ -25,38 +34,87 @@ export type HealthCheckOutcome = "healthy" | "unhealthy";
 
 export type WorkspaceRole = "owner" | "admin" | "member";
 
+export type IncidentStatus = "open" | "resolved";
+
 // -----------------------------------------------------------------------------
 // GitHub events
 // -----------------------------------------------------------------------------
 
+/**
+ * Immutable record of a normalized GitHub webhook delivery.
+ *
+ * deliveryId:
+ *   Identifies the GitHub webhook delivery.
+ *
+ * sourceEventId:
+ *   Identifies the underlying GitHub resource:
+ *   - deployment: deployment ID
+ *   - deployment_status: individual deployment status ID
+ *
+ * These identities must not be conflated.
+ */
 export const githubEvents = pgTable(
   "github_events",
   {
     id: bigserial("id", { mode: "number" }).primaryKey(),
+
     deliveryId: text("delivery_id").notNull(),
+
     eventName: text("event_name")
       .$type<SupportedGithubEventName>()
       .notNull(),
+
     action: text("action"),
+
     repositoryId: text("repository_id").notNull(),
+
     repositoryFullName: text("repository_full_name").notNull(),
+
     occurredAt: timestamp("occurred_at", {
       withTimezone: true,
       mode: "date"
     }),
+
     receivedAt: timestamp("received_at", {
       withTimezone: true,
       mode: "date"
     })
       .notNull()
       .defaultNow(),
+
     commitSha: text("commit_sha"),
+
+    // Stable identity of the underlying GitHub resource.
+    sourceEventId: text("source_event_id"),
+
+    // GitHub deployment ID shared by deployment and deployment_status events.
+    deploymentId: text("deployment_id"),
+
+    // Deployment environment, for example production or staging.
+    deploymentEnvironment: text("deployment_environment"),
+
+    // Populated for deployment_status events.
+    deploymentState: text("deployment_state"),
+
     summary: jsonb("summary")
       .$type<GithubEventSummary>()
       .notNull()
   },
   (table) => [
-    uniqueIndex("github_events_delivery_id_uq").on(table.deliveryId),
+    // A webhook delivery may only be persisted once.
+    uniqueIndex("github_events_delivery_id_uq").on(
+      table.deliveryId
+    ),
+
+    // Prevent duplicate persistence of the same underlying GitHub resource.
+    // NULL sourceEventId values are intentionally excluded.
+    uniqueIndex("github_events_source_identity_uq")
+      .on(
+        table.repositoryId,
+        table.eventName,
+        table.sourceEventId
+      )
+      .where(sql`${table.sourceEventId} IS NOT NULL`),
 
     index("github_events_repository_received_idx").on(
       table.repositoryFullName,
@@ -68,9 +126,25 @@ export const githubEvents = pgTable(
       table.occurredAt
     ),
 
+    // Supports deployment evidence lookup by repository, environment,
+    // state, and event occurrence time.
+    index("github_events_deployment_correlation_idx")
+      .on(
+        table.repositoryId,
+        table.deploymentEnvironment,
+        table.deploymentState,
+        table.occurredAt
+      )
+      .where(sql`${table.eventName} = 'deployment_status'`),
+
     check(
       "github_events_event_name_check",
-      sql`${table.eventName} IN ('push', 'workflow_run')`
+      sql`${table.eventName} IN (
+        'push',
+        'workflow_run',
+        'deployment',
+        'deployment_status'
+      )`
     )
   ]
 );
@@ -130,11 +204,15 @@ export const workspaceMembers = pgTable(
 
     workspaceId: uuid("workspace_id")
       .notNull()
-      .references(() => workspaces.id, { onDelete: "cascade" }),
+      .references(() => workspaces.id, {
+        onDelete: "cascade"
+      }),
 
     userId: text("user_id")
       .notNull()
-      .references(() => user.id, { onDelete: "cascade" }),
+      .references(() => user.id, {
+        onDelete: "cascade"
+      }),
 
     role: text("role")
       .$type<WorkspaceRole>()
@@ -169,7 +247,9 @@ export const workspaceMembers = pgTable(
 
 /**
  * Every monitored endpoint belongs to exactly one workspace.
- * URL safety must also be enforced by the application before any request.
+ *
+ * URL safety must also be enforced by the application before
+ * any network request is made.
  */
 export const monitoredEndpoints = pgTable(
   "monitored_endpoints",
@@ -211,7 +291,9 @@ export const monitoredEndpoints = pgTable(
       table.workspaceId
     ),
 
-    index("monitored_endpoints_enabled_idx").on(table.enabled),
+    index("monitored_endpoints_enabled_idx").on(
+      table.enabled
+    ),
 
     check(
       "monitored_endpoints_name_check",
@@ -231,12 +313,105 @@ export const monitoredEndpoints = pgTable(
 );
 
 // -----------------------------------------------------------------------------
+// Endpoint deployment sources
+// -----------------------------------------------------------------------------
+
+/**
+ * Explicitly associates a monitored endpoint with a GitHub repository
+ * and deployment environment.
+ *
+ * V1 supports one active deployment source per endpoint.
+ *
+ * Historical mappings are retained after retirement so that past
+ * deployments can be evaluated against the mapping active at that time.
+ *
+ * Endpoints without a mapping can still generate health incidents,
+ * but cannot receive deployment correlation.
+ */
+export const endpointDeploymentSources = pgTable(
+  "endpoint_deployment_sources",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+
+    endpointId: bigint("endpoint_id", { mode: "number" })
+      .notNull()
+      .references(() => monitoredEndpoints.id, {
+        onDelete: "cascade"
+      }),
+
+    repositoryId: text("repository_id").notNull(),
+
+    repositoryFullName: text("repository_full_name").notNull(),
+
+    environment: text("environment").notNull(),
+
+    createdAt: timestamp("created_at", {
+      withTimezone: true,
+      mode: "date"
+    })
+      .notNull()
+      .defaultNow(),
+
+    // NULL means this mapping is currently active.
+    // A timestamp means the mapping has been retired.
+    retiredAt: timestamp("retired_at", {
+      withTimezone: true,
+      mode: "date"
+    })
+  },
+  (table) => [
+    // Only one active deployment source per endpoint.
+    // Retired mappings remain available for historical investigations.
+    uniqueIndex(
+      "endpoint_deployment_sources_one_active_per_endpoint_uq"
+    )
+      .on(table.endpointId)
+      .where(sql`${table.retiredAt} IS NULL`),
+
+    // Supports repository and environment matching.
+    index("endpoint_deployment_sources_repo_env_idx").on(
+      table.repositoryId,
+      table.environment
+    ),
+
+    // Supports mapping history lookup for an endpoint.
+    index("endpoint_deployment_sources_endpoint_history_idx").on(
+      table.endpointId,
+      table.createdAt,
+      table.retiredAt
+    ),
+
+    check(
+      "endpoint_deployment_sources_repository_id_check",
+      sql`length(trim(${table.repositoryId})) BETWEEN 1 AND 30`
+    ),
+
+    check(
+      "endpoint_deployment_sources_repository_name_check",
+      sql`length(trim(${table.repositoryFullName})) BETWEEN 1 AND 255`
+    ),
+
+    check(
+      "endpoint_deployment_sources_environment_check",
+      sql`length(trim(${table.environment})) BETWEEN 1 AND 100`
+    ),
+
+    check(
+      "endpoint_deployment_sources_retirement_check",
+      sql`${table.retiredAt} IS NULL OR ${table.retiredAt} >= ${table.createdAt}`
+    )
+  ]
+);
+
+// -----------------------------------------------------------------------------
 // Health-check results
 // -----------------------------------------------------------------------------
 
 /**
- * One record per health-check attempt.
+ * One immutable record per completed health-check attempt.
+ *
  * Store stable failure codes, not raw exceptions or response bodies.
+ * Incident state is derived from these persisted observations.
  */
 export const healthCheckResults = pgTable(
   "health_check_results",
@@ -270,6 +445,13 @@ export const healthCheckResults = pgTable(
       table.checkedAt
     ),
 
+    // Required as the referenced unique key for incident composite FKs.
+    // Ensures an incident can only reference observations from its endpoint.
+    uniqueIndex("health_check_results_endpoint_id_id_uq").on(
+      table.endpointId,
+      table.id
+    ),
+
     check(
       "health_check_results_outcome_check",
       sql`${table.outcome} IN ('healthy', 'unhealthy')`
@@ -283,6 +465,219 @@ export const healthCheckResults = pgTable(
     check(
       "health_check_results_http_status_check",
       sql`${table.httpStatus} IS NULL OR ${table.httpStatus} BETWEEN 100 AND 599`
+    )
+  ]
+);
+
+// -----------------------------------------------------------------------------
+// Incidents
+// -----------------------------------------------------------------------------
+
+/**
+ * A health incident represents one confirmed unhealthy episode.
+ *
+ * Opening policy:
+ * - First unhealthy observation establishes startedAt.
+ * - Second consecutive unhealthy observation confirms the incident.
+ *
+ * Recovery policy:
+ * - First healthy observation establishes recoveredAt.
+ * - Second consecutive healthy observation resolves the incident.
+ *
+ * Raw observations remain immutable in health_check_results.
+ * This table stores the incident lifecycle and its confirming evidence.
+ *
+ * Composite foreign keys ensure every referenced health-check result
+ * belongs to the same endpoint as the incident.
+ *
+ * Deployment associations are derived separately from persisted
+ * deployment evidence and endpoint deployment-source mappings.
+ */
+export const incidents = pgTable(
+  "incidents",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+
+    endpointId: bigint("endpoint_id", { mode: "number" })
+      .notNull()
+      .references(() => monitoredEndpoints.id, {
+        onDelete: "cascade"
+      }),
+
+    status: text("status")
+      .$type<IncidentStatus>()
+      .notNull()
+      .default("open"),
+
+    // First unhealthy observation in the episode.
+    firstFailureResultId: bigint(
+      "first_failure_result_id",
+      { mode: "number" }
+    ).notNull(),
+
+    // Second consecutive unhealthy observation that confirms the incident.
+    confirmingFailureResultId: bigint(
+      "confirming_failure_result_id",
+      { mode: "number" }
+    ).notNull(),
+
+    // First healthy observation after the incident.
+    firstRecoveryResultId: bigint(
+      "first_recovery_result_id",
+      { mode: "number" }
+    ),
+
+    // Second healthy observation that confirms recovery.
+    confirmingRecoveryResultId: bigint(
+      "confirming_recovery_result_id",
+      { mode: "number" }
+    ),
+
+    // Timestamp of the first unhealthy observation.
+    startedAt: timestamp("started_at", {
+      withTimezone: true,
+      mode: "date"
+    }).notNull(),
+
+    // Timestamp at which the second unhealthy observation confirmed it.
+    detectedAt: timestamp("detected_at", {
+      withTimezone: true,
+      mode: "date"
+    }).notNull(),
+
+    // Timestamp of the first healthy observation after the incident.
+    recoveredAt: timestamp("recovered_at", {
+      withTimezone: true,
+      mode: "date"
+    }),
+
+    // Timestamp at which the second healthy observation confirmed recovery.
+    resolvedAt: timestamp("resolved_at", {
+      withTimezone: true,
+      mode: "date"
+    }),
+
+    createdAt: timestamp("created_at", {
+      withTimezone: true,
+      mode: "date"
+    })
+      .notNull()
+      .defaultNow(),
+
+    updatedAt: timestamp("updated_at", {
+      withTimezone: true,
+      mode: "date"
+    })
+      .notNull()
+      .defaultNow()
+  },
+  (table) => [
+    // Prevent multiple simultaneously open incidents for one endpoint.
+    uniqueIndex("incidents_one_open_per_endpoint_uq")
+      .on(table.endpointId)
+      .where(sql`${table.status} = 'open'`),
+
+    index("incidents_endpoint_started_idx").on(
+      table.endpointId,
+      table.startedAt
+    ),
+
+    // Each failure observation must belong to this incident's endpoint.
+    foreignKey({
+      name: "incidents_first_failure_same_endpoint_fk",
+      columns: [
+        table.endpointId,
+        table.firstFailureResultId
+      ],
+      foreignColumns: [
+        healthCheckResults.endpointId,
+        healthCheckResults.id
+      ]
+    }),
+
+    foreignKey({
+      name: "incidents_confirming_failure_same_endpoint_fk",
+      columns: [
+        table.endpointId,
+        table.confirmingFailureResultId
+      ],
+      foreignColumns: [
+        healthCheckResults.endpointId,
+        healthCheckResults.id
+      ]
+    }),
+
+    // Recovery evidence must also belong to this incident's endpoint.
+    // Nullable result IDs are allowed while the incident remains open.
+    foreignKey({
+      name: "incidents_first_recovery_same_endpoint_fk",
+      columns: [
+        table.endpointId,
+        table.firstRecoveryResultId
+      ],
+      foreignColumns: [
+        healthCheckResults.endpointId,
+        healthCheckResults.id
+      ]
+    }),
+
+    foreignKey({
+      name: "incidents_confirming_recovery_same_endpoint_fk",
+      columns: [
+        table.endpointId,
+        table.confirmingRecoveryResultId
+      ],
+      foreignColumns: [
+        healthCheckResults.endpointId,
+        healthCheckResults.id
+      ]
+    }),
+
+    check(
+      "incidents_status_check",
+      sql`${table.status} IN ('open', 'resolved')`
+    ),
+
+    // Open incidents must not contain recovery evidence.
+    // Resolved incidents must contain complete recovery evidence.
+    check(
+      "incidents_lifecycle_check",
+      sql`(
+        ${table.status} = 'open'
+        AND ${table.firstRecoveryResultId} IS NULL
+        AND ${table.confirmingRecoveryResultId} IS NULL
+        AND ${table.recoveredAt} IS NULL
+        AND ${table.resolvedAt} IS NULL
+      ) OR (
+        ${table.status} = 'resolved'
+        AND ${table.firstRecoveryResultId} IS NOT NULL
+        AND ${table.confirmingRecoveryResultId} IS NOT NULL
+        AND ${table.recoveredAt} IS NOT NULL
+        AND ${table.resolvedAt} IS NOT NULL
+      )`
+    ),
+
+    check(
+      "incidents_failure_evidence_distinct_check",
+      sql`${table.firstFailureResultId} <> ${table.confirmingFailureResultId}`
+    ),
+
+    check(
+      "incidents_recovery_evidence_distinct_check",
+      sql`${table.firstRecoveryResultId} IS NULL
+        OR ${table.firstRecoveryResultId} <> ${table.confirmingRecoveryResultId}`
+    ),
+
+    check(
+      "incidents_time_order_check",
+      sql`${table.startedAt} <= ${table.detectedAt}
+        AND (
+          ${table.status} = 'open'
+          OR (
+            ${table.detectedAt} <= ${table.recoveredAt}
+            AND ${table.recoveredAt} <= ${table.resolvedAt}
+          )
+        )`
     )
   ]
 );

@@ -1,20 +1,29 @@
-
 import {
   and,
   asc,
+  desc,
   eq,
   gt,
   notExists,
   sql
 } from "drizzle-orm";
-import type { NodePgDatabase } from "drizzle-orm/node-postgres";
+
+import type {
+  NodePgDatabase
+} from "drizzle-orm/node-postgres";
 
 import * as schema from "./schema.js";
+
 import {
   healthCheckResults,
+  incidents,
   monitoredEndpoints,
   type HealthCheckOutcome
 } from "./schema.js";
+
+// -----------------------------------------------------------------------------
+// Repository contracts
+// -----------------------------------------------------------------------------
 
 export interface MonitoredEndpointForHealthCheck {
   id: number;
@@ -55,12 +64,33 @@ export interface HealthCheckSchedulingRepository
   ): Promise<DueMonitoredEndpoint[]>;
 }
 
+// -----------------------------------------------------------------------------
+// PostgreSQL implementation
+// -----------------------------------------------------------------------------
+
+/**
+ * PostgreSQL-backed health-check repository.
+ *
+ * saveResult() also performs transactional incident detection.
+ *
+ * Concurrency guarantees:
+ * - Observations for one endpoint are serialized using a PostgreSQL row lock.
+ * - Each observation and its incident transition commit atomically.
+ * - Only one open incident can exist per endpoint.
+ * - Repeated observations cannot create duplicate open incidents.
+ *
+ * This provides database-level coordination across API processes.
+ */
 export class DrizzleHealthCheckRepository
   implements HealthCheckSchedulingRepository
 {
   constructor(
     private readonly db: NodePgDatabase<typeof schema>
   ) {}
+
+  // ---------------------------------------------------------------------------
+  // Endpoint lookup
+  // ---------------------------------------------------------------------------
 
   async findEndpointById(
     endpointId: number
@@ -78,11 +108,16 @@ export class DrizzleHealthCheckRepository
     return endpoint ?? null;
   }
 
+  // ---------------------------------------------------------------------------
+  // Due endpoint discovery
+  // ---------------------------------------------------------------------------
+
   /**
    * Returns enabled endpoints without a check result inside
    * their configured interval, including endpoints never checked.
    *
    * Uses PostgreSQL's clock for consistent cutoff comparisons.
+   *
    * This discovers due work; it does not claim or execute it.
    */
   async findDueEndpoints(
@@ -128,18 +163,224 @@ export class DrizzleHealthCheckRepository
       .limit(limit);
   }
 
+  // ---------------------------------------------------------------------------
+  // Transactional observation persistence and incident detection
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Persists one health-check observation and evaluates its effect
+   * on the endpoint's incident lifecycle.
+   *
+   * Incident opening:
+   * - Two latest consecutive unhealthy observations.
+   * - No currently open incident.
+   *
+   * Incident recovery:
+   * - Two latest consecutive healthy observations.
+   * - A currently open incident exists.
+   *
+   * Mixed observations do not open or resolve incidents.
+   *
+   * The endpoint row is locked before inserting the observation.
+   * This serializes incident processing for the same endpoint,
+   * including across multiple API processes.
+   *
+   * Observation persistence and incident transitions occur in
+   * one transaction. A failure rolls back both operations.
+   */
   async saveResult(
     result: NewHealthCheckResult
   ): Promise<SavedHealthCheckResult> {
-    const [saved] = await this.db
-      .insert(healthCheckResults)
-      .values(result)
-      .returning();
+    return this.db.transaction(async (tx) => {
+      // -----------------------------------------------------------------------
+      // 1. Serialize processing for this endpoint.
+      // -----------------------------------------------------------------------
 
-    if (!saved) {
-      throw new Error("Health-check result was not persisted");
-    }
+      const [lockedEndpoint] = await tx
+        .select({
+          id: monitoredEndpoints.id
+        })
+        .from(monitoredEndpoints)
+        .where(
+          eq(monitoredEndpoints.id, result.endpointId)
+        )
+        .for("update");
 
-    return saved;
+      if (!lockedEndpoint) {
+        throw new Error(
+          "Cannot persist health-check result: endpoint does not exist"
+        );
+      }
+
+      // -----------------------------------------------------------------------
+      // 2. Persist the observation after obtaining the lock.
+      // -----------------------------------------------------------------------
+
+      // clock_timestamp() represents the actual database wall-clock
+      // time after the lock is acquired. Unlike now(), it is not fixed
+      // to the transaction start time.
+      const [saved] = await tx
+        .insert(healthCheckResults)
+        .values({
+          ...result,
+          checkedAt: sql`clock_timestamp()`
+        })
+        .returning();
+
+      if (!saved) {
+        throw new Error(
+          "Health-check result was not persisted"
+        );
+      }
+
+      // -----------------------------------------------------------------------
+      // 3. Retrieve the two latest observations.
+      // -----------------------------------------------------------------------
+
+      const recentResults = await tx
+        .select()
+        .from(healthCheckResults)
+        .where(
+          eq(
+            healthCheckResults.endpointId,
+            result.endpointId
+          )
+        )
+        .orderBy(
+          desc(healthCheckResults.checkedAt),
+          desc(healthCheckResults.id)
+        )
+        .limit(2);
+
+      if (recentResults.length < 2) {
+        // One observation is insufficient to establish a transition.
+        return saved;
+      }
+
+      const latest = recentResults[0];
+      const previous = recentResults[1];
+
+      // Newest first; previous represents the older observation.
+      if (!latest || !previous) {
+        return saved;
+      }
+
+      // -----------------------------------------------------------------------
+      // 4. Find an existing open incident.
+      // -----------------------------------------------------------------------
+
+      const [openIncident] = await tx
+        .select({
+          id: incidents.id
+        })
+        .from(incidents)
+        .where(
+          and(
+            eq(
+              incidents.endpointId,
+              result.endpointId
+            ),
+            eq(
+              incidents.status,
+              "open"
+            )
+          )
+        )
+        .limit(1);
+
+      // -----------------------------------------------------------------------
+      // 5. Resolve an existing incident after two healthy observations.
+      // -----------------------------------------------------------------------
+
+      if (openIncident) {
+        const recoveryConfirmed =
+          previous.outcome === "healthy" &&
+          latest.outcome === "healthy";
+
+        if (!recoveryConfirmed) {
+          // One healthy observation is not enough.
+          // Mixed observations keep the incident open.
+          return saved;
+        }
+
+        const [resolved] = await tx
+          .update(incidents)
+          .set({
+            status: "resolved",
+
+            // Preserve both observations that confirmed recovery.
+            firstRecoveryResultId: previous.id,
+            confirmingRecoveryResultId: latest.id,
+
+            recoveredAt: previous.checkedAt,
+            resolvedAt: latest.checkedAt,
+
+            updatedAt: latest.checkedAt
+          })
+          .where(
+            and(
+              eq(
+                incidents.id,
+                openIncident.id
+              ),
+              eq(
+                incidents.status,
+                "open"
+              )
+            )
+          )
+          .returning({
+            id: incidents.id
+          });
+
+        if (!resolved) {
+          throw new Error(
+            "Incident recovery transition could not be persisted"
+          );
+        }
+
+        return saved;
+      }
+
+      // -----------------------------------------------------------------------
+      // 6. Open a new incident after two unhealthy observations.
+      // -----------------------------------------------------------------------
+
+      const failureConfirmed =
+        previous.outcome === "unhealthy" &&
+        latest.outcome === "unhealthy";
+
+      if (!failureConfirmed) {
+        return saved;
+      }
+
+      const [createdIncident] = await tx
+        .insert(incidents)
+        .values({
+          endpointId: result.endpointId,
+
+          status: "open",
+
+          // The first failure establishes the start of the episode.
+          firstFailureResultId: previous.id,
+
+          // The second failure confirms the incident.
+          confirmingFailureResultId: latest.id,
+
+          startedAt: previous.checkedAt,
+          detectedAt: latest.checkedAt
+        })
+        .returning({
+          id: incidents.id
+        });
+
+      if (!createdIncident) {
+        throw new Error(
+          "Confirmed health incident was not persisted"
+        );
+      }
+
+      return saved;
+    });
   }
 }
