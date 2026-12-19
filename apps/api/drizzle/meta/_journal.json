@@ -15,6 +15,13 @@
       "when": 1792395943169,
       "tag": "0001_luxuriant_hellfire_club",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797567595011,
+      "tag": "0002_talented_randall",
+      "breakpoints": true
     }
   ]
 }

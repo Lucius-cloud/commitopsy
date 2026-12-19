@@ -185,6 +185,81 @@ async function resolvePublicAddresses(
   return addresses;
 }
 
+
+export type EndpointUrlValidationFailureCode =
+  | "invalid_url"
+  | "blocked_address"
+  | "dns_timeout"
+  | "dns_resolution_failed";
+
+export type EndpointUrlValidationResult =
+  | {
+      valid: true;
+      normalizedUrl: string;
+    }
+  | {
+      valid: false;
+      failureCode: EndpointUrlValidationFailureCode;
+    };
+
+/**
+ * Validates an endpoint URL without making an HTTP request.
+ *
+ * Checks:
+ * - Valid URL syntax.
+ * - HTTPS-only protocol.
+ * - No embedded credentials.
+ * - No local-use hostnames.
+ * - DNS resolution.
+ * - Every resolved IP address is public.
+ *
+ * The health checker MUST repeat these checks at execution time.
+ */
+export async function validateEndpointUrl(
+  rawUrl: string
+): Promise<EndpointUrlValidationResult> {
+  let target: ReturnType<typeof parseTarget>;
+
+  try {
+    target = parseTarget(rawUrl);
+  } catch (error: unknown) {
+    return {
+      valid: false,
+      failureCode:
+        error instanceof HealthCheckSetupError
+          ? error.failureCode
+          : "invalid_url"
+    };
+  }
+
+  try {
+    // Resolve and validate addresses, but do not send an HTTP request.
+    await resolvePublicAddresses(target.hostname);
+
+    return {
+      valid: true,
+      normalizedUrl: target.url.toString()
+    };
+  } catch (error: unknown) {
+    if (error instanceof HealthCheckSetupError) {
+      return {
+        valid: false,
+        failureCode: error.failureCode
+      };
+    }
+
+    return {
+      valid: false,
+      failureCode:
+        error instanceof HealthCheckTimeoutError
+          ? "dns_timeout"
+          : "dns_resolution_failed"
+    };
+  }
+}
+
+
+
 function executeHttpsRequest(
   url: URL,
   hostname: string,
