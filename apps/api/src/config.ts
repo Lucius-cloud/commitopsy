@@ -29,6 +29,17 @@ const configSchema = z.object({
     "GITHUB_WEBHOOK_SECRET must contain at least 32 characters"
   ),
 
+    BETTER_AUTH_SECRET: z.string().min(
+    32,
+    "BETTER_AUTH_SECRET must contain at least 32 characters"
+  ),
+
+  BETTER_AUTH_URL: z.string().url(),
+
+  GITHUB_CLIENT_ID: z.string().min(1),
+
+  GITHUB_CLIENT_SECRET: z.string().min(1),
+
   HEALTH_CHECK_POLL_INTERVAL_MS: z.coerce
     .number()
     .int()

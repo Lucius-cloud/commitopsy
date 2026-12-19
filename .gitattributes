@@ -1,0 +1,2 @@
+/apps/api/drizzle/*.sql text eol=lf
+/apps/api/drizzle/meta/*.json text eol=lf

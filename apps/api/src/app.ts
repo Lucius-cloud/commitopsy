@@ -1,57 +1,219 @@
-import express, { type NextFunction, type Request, type Response } from "express";
+
+import express, {
+  type NextFunction,
+  type Request,
+  type Response
+} from "express";
+
 import helmet from "helmet";
-import type { GithubEventRepository } from "./db/event-repository.js";
-import { createGithubWebhookRouter } from "./webhooks/github-router.js";
+import { toNodeHandler } from "better-auth/node";
+
+import type { auth } from "./auth.js";
+
+import type {
+  GithubEventRepository
+} from "./db/event-repository.js";
+
+import type {
+  DrizzleWorkspaceEndpointRepository
+} from "./db/workspace-endpoint-repository.js";
+
+import {
+  createGithubWebhookRouter
+} from "./webhooks/github-router.js";
+
+import {
+  createRequireAuth
+} from "./middleware/require-auth.js";
+
+import {
+  createWorkspaceEndpointsRouter
+} from "./routes/workspace-endpoints.js";
+
+// -----------------------------------------------------------------------------
+// Application dependencies
+// -----------------------------------------------------------------------------
 
 export interface AppDependencies {
   githubWebhookSecret: string;
+
   eventRepository: GithubEventRepository;
+
+  workspaceEndpointRepository?: DrizzleWorkspaceEndpointRepository;
+
+  auth?: typeof auth;
+
   readinessCheck?: () => Promise<void>;
 }
 
+// -----------------------------------------------------------------------------
+// Express application
+// -----------------------------------------------------------------------------
+
 export function createApp(dependencies: AppDependencies) {
   const app = express();
+
+  const authInstance = dependencies.auth;
+  const workspaceRepository =
+    dependencies.workspaceEndpointRepository;
+
+  // Fail at startup rather than silently exposing an incomplete API.
+  if (authInstance && !workspaceRepository) {
+    throw new Error(
+      "Workspace endpoint repository is required when authentication is enabled"
+    );
+  }
+
   app.disable("x-powered-by");
   app.use(helmet());
 
-  // Register the raw-body webhook route before any JSON body parser.
-  app.use("/api/webhooks", createGithubWebhookRouter({
-    secret: dependencies.githubWebhookSecret,
-    events: dependencies.eventRepository
-  }));
+  // ---------------------------------------------------------------------------
+  // GitHub webhooks
+  //
+  // Must remain before express.json() because GitHub signature verification
+  // depends on the original raw request body.
+  // ---------------------------------------------------------------------------
+
+  app.use(
+    "/api/webhooks",
+    createGithubWebhookRouter({
+      secret: dependencies.githubWebhookSecret,
+      events: dependencies.eventRepository
+    })
+  );
+
+  // ---------------------------------------------------------------------------
+  // Better Auth
+  // ---------------------------------------------------------------------------
+
+  if (authInstance) {
+    app.all(
+      "/api/auth/*splat",
+      toNodeHandler(authInstance)
+    );
+
+    // Authenticated user profile endpoint.
+    app.get(
+      "/api/me",
+      createRequireAuth(authInstance),
+      (req, res) => {
+        const currentSession = req.authSession;
+
+        if (!currentSession) {
+          res.status(401).json({
+            error: "unauthorized"
+          });
+
+          return;
+        }
+
+        res.status(200).json({
+          user: {
+            id: currentSession.user.id,
+            name: currentSession.user.name,
+            email: currentSession.user.email,
+            image: currentSession.user.image
+          }
+        });
+      }
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Health endpoints
+  // ---------------------------------------------------------------------------
 
   app.get("/health/live", (_req, res) => {
-    res.status(200).json({ status: "ok" });
+    res.status(200).json({
+      status: "ok"
+    });
   });
 
   app.get("/health/ready", async (_req, res) => {
     try {
       await dependencies.readinessCheck?.();
-      res.status(200).json({ status: "ready" });
+
+      res.status(200).json({
+        status: "ready"
+      });
     } catch {
-      res.status(503).json({ status: "not_ready" });
+      res.status(503).json({
+        status: "not_ready"
+      });
     }
   });
 
-  app.use(express.json({ limit: "100kb" }));
+  // ---------------------------------------------------------------------------
+  // JSON body parser
+  //
+  // Registered after the raw-body webhook and Better Auth handlers.
+  // ---------------------------------------------------------------------------
+
+  app.use(express.json({
+    limit: "100kb"
+  }));
+
+  // ---------------------------------------------------------------------------
+  // Protected workspace endpoint API
+  // ---------------------------------------------------------------------------
+
+  if (authInstance && workspaceRepository) {
+    app.use(
+      "/api/workspaces/:workspaceId/endpoints",
+      createWorkspaceEndpointsRouter({
+        auth: authInstance,
+        repository: workspaceRepository
+      })
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Not found
+  // ---------------------------------------------------------------------------
 
   app.use((_req, res) => {
-    res.status(404).json({ error: "not_found" });
+    res.status(404).json({
+      error: "not_found"
+    });
   });
 
-  // Avoid returning exception messages, SQL details, or request payloads to clients.
-  app.use((error: unknown, _req: Request, res: Response, _next: NextFunction) => {
-    const status = typeof error === "object" && error !== null && "status" in error
-      && typeof error.status === "number" ? error.status : 500;
+  // ---------------------------------------------------------------------------
+  // Central error handler
+  // ----------------------------------------------------------------------------
+
+  app.use((
+    error: unknown,
+    _req: Request,
+    res: Response,
+    _next: NextFunction
+  ) => {
+    const status =
+      typeof error === "object" &&
+      error !== null &&
+      "status" in error &&
+      typeof error.status === "number"
+        ? error.status
+        : 500;
+
     if (status === 413) {
-      res.status(413).json({ error: "payload_too_large" });
+      res.status(413).json({
+        error: "payload_too_large"
+      });
+
       return;
     }
+
     if (status >= 400 && status < 500) {
-      res.status(status).json({ error: "invalid_request" });
+      res.status(status).json({
+        error: "invalid_request"
+      });
+
       return;
     }
-    res.status(500).json({ error: "internal_server_error" });
+
+    res.status(500).json({
+      error: "internal_server_error"
+    });
   });
 
   return app;

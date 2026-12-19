@@ -10,9 +10,15 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import * as schema from "../../src/db/schema.js";
 import {
   healthCheckResults,
-  monitoredEndpoints
+  monitoredEndpoints,
+  workspaces
 } from "../../src/db/schema.js";
+
 import { DrizzleHealthCheckRepository } from "../../src/db/health-check-repository.js";
+
+// -----------------------------------------------------------------------------
+// Database configuration and safety checks
+// -----------------------------------------------------------------------------
 
 const databaseUrl = process.env.DATABASE_URL;
 
@@ -43,86 +49,146 @@ const pool = new Pool({
 const db = drizzle(pool, { schema });
 const repository = new DrizzleHealthCheckRepository(db);
 
-let databaseReady = false;
-let endpointId: number | undefined;
-const resultIds: number[] = [];
+// -----------------------------------------------------------------------------
+// Test fixtures and cleanup tracking
+// -----------------------------------------------------------------------------
+
+let workspaceId: string | undefined;
+
+// Track every endpoint created by this test file.
+const createdEndpointIds: number[] = [];
+
+function getWorkspaceId(): string {
+  if (!workspaceId) {
+    throw new Error("Integration test workspace has not been initialized");
+  }
+
+  return workspaceId;
+}
+
+// -----------------------------------------------------------------------------
+// PostgreSQL integration tests
+// -----------------------------------------------------------------------------
 
 describe("Health-check PostgreSQL integration", () => {
   beforeAll(async () => {
+    // Verify that all required tables exist.
+    await pool.query("SELECT 1 FROM workspaces LIMIT 0");
     await pool.query("SELECT 1 FROM monitored_endpoints LIMIT 0");
     await pool.query("SELECT 1 FROM health_check_results LIMIT 0");
-    databaseReady = true;
+
+    // Create an isolated workspace for this integration test file.
+    const [workspace] = await db
+      .insert(workspaces)
+      .values({
+        name: "Health-check integration test workspace"
+      })
+      .returning({
+        id: workspaces.id
+      });
+
+    if (!workspace) {
+      throw new Error(
+        "Failed to create health-check integration test workspace"
+      );
+    }
+
+    workspaceId = workspace.id;
   });
 
   afterAll(async () => {
     try {
-      if (databaseReady) {
-        if (resultIds.length > 0) {
-          await db
-            .delete(healthCheckResults)
-            .where(inArray(healthCheckResults.id, resultIds));
-        }
+      // Remove health-check results before deleting their endpoints.
+      if (createdEndpointIds.length > 0) {
+        await db
+          .delete(healthCheckResults)
+          .where(
+            inArray(
+              healthCheckResults.endpointId,
+              createdEndpointIds
+            )
+          );
 
-        if (endpointId !== undefined) {
-          await db
-            .delete(monitoredEndpoints)
-            .where(eq(monitoredEndpoints.id, endpointId));
-        }
+        await db
+          .delete(monitoredEndpoints)
+          .where(
+            inArray(
+              monitoredEndpoints.id,
+              createdEndpointIds
+            )
+          );
+      }
+
+      // Remove the isolated workspace after its endpoints are removed.
+      if (workspaceId) {
+        await db
+          .delete(workspaces)
+          .where(eq(workspaces.id, workspaceId));
       }
     } finally {
       await pool.end();
     }
-  
   });
+
+  // ---------------------------------------------------------------------------
+  // Due endpoint selection
+  // ---------------------------------------------------------------------------
+
   it("selects only enabled endpoints whose check interval has elapsed", async () => {
-  const created = await db
-    .insert(monitoredEndpoints)
-    .values([
-      {
-        name: "Due endpoint never checked",
-        url: `https://${randomUUID()}.example.invalid/health`,
-        intervalSeconds: 30,
-        enabled: true
-      },
-      {
-        name: "Endpoint checked recently",
-        url: `https://${randomUUID()}.example.invalid/health`,
-        intervalSeconds: 30,
-        enabled: true
-      },
-      {
-        name: "Endpoint overdue",
-        url: `https://${randomUUID()}.example.invalid/health`,
-        intervalSeconds: 30,
-        enabled: true
-      },
-      {
-        name: "Disabled endpoint",
-        url: `https://${randomUUID()}.example.invalid/health`,
-        intervalSeconds: 30,
-        enabled: false
+    const testWorkspaceId = getWorkspaceId();
+
+    const created = await db
+      .insert(monitoredEndpoints)
+      .values([
+        {
+          workspaceId: testWorkspaceId,
+          name: "Due endpoint never checked",
+          url: `https://${randomUUID()}.example.invalid/health`,
+          intervalSeconds: 30,
+          enabled: true
+        },
+        {
+          workspaceId: testWorkspaceId,
+          name: "Endpoint checked recently",
+          url: `https://${randomUUID()}.example.invalid/health`,
+          intervalSeconds: 30,
+          enabled: true
+        },
+        {
+          workspaceId: testWorkspaceId,
+          name: "Endpoint overdue",
+          url: `https://${randomUUID()}.example.invalid/health`,
+          intervalSeconds: 30,
+          enabled: true
+        },
+        {
+          workspaceId: testWorkspaceId,
+          name: "Disabled endpoint",
+          url: `https://${randomUUID()}.example.invalid/health`,
+          intervalSeconds: 30,
+          enabled: false
+        }
+      ])
+      .returning({
+        id: monitoredEndpoints.id,
+        name: monitoredEndpoints.name
+      });
+
+    // Track records immediately for reliable cleanup.
+    createdEndpointIds.push(...created.map((endpoint) => endpoint.id));
+
+    expect(created).toHaveLength(4);
+
+    const getEndpointId = (name: string): number => {
+      const endpoint = created.find((item) => item.name === name);
+
+      if (!endpoint) {
+        throw new Error(`Test endpoint not found: ${name}`);
       }
-    ])
-    .returning({
-      id: monitoredEndpoints.id,
-      name: monitoredEndpoints.name
-    });
 
-  expect(created).toHaveLength(4);
+      return endpoint.id;
+    };
 
-  const getEndpointId = (name: string): number => {
-    const endpoint = created.find((item) => item.name === name);
-
-    if (!endpoint) {
-      throw new Error(`Test endpoint not found: ${name}`);
-    }
-
-    return endpoint.id;
-  };
-
-  const endpointIds = created.map((endpoint) => endpoint.id);
-
-  try {
     // A recent unhealthy observation still counts as a completed check.
     await db.insert(healthCheckResults).values([
       {
@@ -165,29 +231,25 @@ describe("Health-check PostgreSQL integration", () => {
     expect(
       dueIds.has(getEndpointId("Disabled endpoint"))
     ).toBe(false);
-  } finally {
-    // Remove only records created by this test.
-    await db
-      .delete(healthCheckResults)
-      .where(inArray(healthCheckResults.endpointId, endpointIds));
+  });
 
-    await db
-      .delete(monitoredEndpoints)
-      .where(inArray(monitoredEndpoints.id, endpointIds));
-  }
-});
-
+  // ---------------------------------------------------------------------------
+  // Health-check result persistence
+  // ---------------------------------------------------------------------------
 
   it("persists healthy and unhealthy results for a monitored endpoint", async () => {
     const endpoints = await db
       .insert(monitoredEndpoints)
       .values({
+        workspaceId: getWorkspaceId(),
         name: "Commitopsy health-check integration test",
         url: `https://${randomUUID()}.example.invalid/health`,
         intervalSeconds: 60,
         enabled: true
       })
-      .returning({ id: monitoredEndpoints.id });
+      .returning({
+        id: monitoredEndpoints.id
+      });
 
     const endpoint = endpoints[0];
 
@@ -195,7 +257,10 @@ describe("Health-check PostgreSQL integration", () => {
       throw new Error("Test endpoint was not created");
     }
 
-    endpointId = endpoint.id;
+    // Track the endpoint immediately for cleanup.
+    createdEndpointIds.push(endpoint.id);
+
+    const endpointId = endpoint.id;
 
     const healthy = await repository.saveResult({
       endpointId,
@@ -205,8 +270,6 @@ describe("Health-check PostgreSQL integration", () => {
       failureCode: null
     });
 
-    resultIds.push(healthy.id);
-
     const unhealthy = await repository.saveResult({
       endpointId,
       outcome: "unhealthy",
@@ -214,8 +277,6 @@ describe("Health-check PostgreSQL integration", () => {
       latencyMs: 125,
       failureCode: "http_error"
     });
-
-    resultIds.push(unhealthy.id);
 
     expect(healthy).toMatchObject({
       endpointId,
@@ -247,6 +308,7 @@ describe("Health-check PostgreSQL integration", () => {
       .orderBy(asc(healthCheckResults.id));
 
     expect(rows).toHaveLength(2);
+
     expect(rows.map((row) => row.id)).toEqual([
       healthy.id,
       unhealthy.id
