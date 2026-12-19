@@ -9,6 +9,10 @@
   "workspaces": [
     "apps/api"
   ],
+  "overrides": {
+    "body-parser": "2.4.0",
+    "qs": "6.17.2"
+  },
   "scripts": {
     "dev": "npm run dev --workspace @commitopsy/api",
     "build": "npm run build --workspace @commitopsy/api",
@@ -17,6 +21,6 @@
     "test:watch": "npm run test:watch --workspace @commitopsy/api",
     "test:integration": "npm run test:integration --workspace @commitopsy/api",
     "db:generate": "npm run db:generate --workspace @commitopsy/api",
-  "db:migrate": "npm run db:migrate --workspace @commitopsy/api"
+    "db:migrate": "npm run db:migrate --workspace @commitopsy/api"
   }
 }

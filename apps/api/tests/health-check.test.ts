@@ -2,6 +2,7 @@
 import { EventEmitter } from "node:events";
 import { lookup } from "node:dns/promises";
 import * as https from "node:https";
+
 import {
   beforeEach,
   describe,
@@ -10,7 +11,14 @@ import {
   vi
 } from "vitest";
 
-import { checkEndpointHealth } from "../src/health-check/check-endpoint.js";
+import {
+  checkEndpointHealth,
+  validateEndpointUrl
+} from "../src/health-check/check-endpoint.js";
+
+// -----------------------------------------------------------------------------
+// Module mocks
+// -----------------------------------------------------------------------------
 
 vi.mock("node:dns/promises", () => ({
   lookup: vi.fn()
@@ -22,6 +30,10 @@ vi.mock("node:https", () => ({
 
 const mockedLookup = vi.mocked(lookup);
 const mockedRequest = vi.mocked(https.request);
+
+// -----------------------------------------------------------------------------
+// Test helpers
+// -----------------------------------------------------------------------------
 
 type TestDnsAddress = {
   address: string;
@@ -87,6 +99,10 @@ function mockHttpsError(code: string): void {
     return request;
   }) as typeof https.request);
 }
+
+// -----------------------------------------------------------------------------
+// Existing health-check execution tests
+// -----------------------------------------------------------------------------
 
 describe("checkEndpointHealth", () => {
   beforeEach(() => {
@@ -280,5 +296,143 @@ describe("checkEndpointHealth", () => {
       httpStatus: null,
       failureCode: "tls_error"
     });
+  });
+});
+
+// -----------------------------------------------------------------------------
+// New endpoint registration URL validation tests
+// -----------------------------------------------------------------------------
+
+describe("validateEndpointUrl", () => {
+  beforeEach(() => {
+    // Each validation test gets independent DNS and HTTPS mocks.
+    vi.resetAllMocks();
+
+    mockDnsAddresses([
+      { address: "8.8.8.8", family: 4 }
+    ]);
+
+    mockHttpsStatus(200);
+  });
+
+  it("accepts a valid public HTTPS URL without making an HTTP request", async () => {
+    const result = await validateEndpointUrl(
+      "https://example.com/health"
+    );
+
+    expect(result).toEqual({
+      valid: true,
+      normalizedUrl: "https://example.com/health"
+    });
+
+    expect(mockedLookup).toHaveBeenCalledTimes(1);
+    expect(mockedRequest).not.toHaveBeenCalled();
+  });
+
+  it("normalizes the URL and removes its fragment", async () => {
+    const result = await validateEndpointUrl(
+      "HTTPS://EXAMPLE.COM:443/health#status"
+    );
+
+    expect(result).toEqual({
+      valid: true,
+      normalizedUrl: "https://example.com/health"
+    });
+
+    expect(mockedRequest).not.toHaveBeenCalled();
+  });
+
+  it("rejects malformed URLs without performing DNS or HTTP requests", async () => {
+    const result = await validateEndpointUrl("not-a-url");
+
+    expect(result).toEqual({
+      valid: false,
+      failureCode: "invalid_url"
+    });
+
+    expect(mockedLookup).not.toHaveBeenCalled();
+    expect(mockedRequest).not.toHaveBeenCalled();
+  });
+
+  it("rejects HTTP URLs", async () => {
+    const result = await validateEndpointUrl(
+      "http://example.com/health"
+    );
+
+    expect(result).toEqual({
+      valid: false,
+      failureCode: "invalid_url"
+    });
+
+    expect(mockedLookup).not.toHaveBeenCalled();
+    expect(mockedRequest).not.toHaveBeenCalled();
+  });
+
+  it("rejects URLs containing embedded credentials", async () => {
+    const result = await validateEndpointUrl(
+      "https://user:password@example.com/health"
+    );
+
+    expect(result).toEqual({
+      valid: false,
+      failureCode: "invalid_url"
+    });
+
+    expect(mockedLookup).not.toHaveBeenCalled();
+    expect(mockedRequest).not.toHaveBeenCalled();
+  });
+
+  it("blocks localhost and private IP addresses", async () => {
+    const urls = [
+      "https://localhost",
+      "https://127.0.0.1",
+      "https://10.0.0.1",
+      "https://192.168.1.1",
+      "https://[::1]"
+    ];
+
+    for (const url of urls) {
+      const result = await validateEndpointUrl(url);
+
+      expect(result).toEqual({
+        valid: false,
+        failureCode: "blocked_address"
+      });
+    }
+
+    expect(mockedRequest).not.toHaveBeenCalled();
+  });
+
+  it("rejects DNS results containing any private address", async () => {
+    mockDnsAddresses([
+      { address: "8.8.8.8", family: 4 },
+      { address: "192.168.1.10", family: 4 }
+    ]);
+
+    const result = await validateEndpointUrl(
+      "https://example.com/health"
+    );
+
+    expect(result).toEqual({
+      valid: false,
+      failureCode: "blocked_address"
+    });
+
+    expect(mockedRequest).not.toHaveBeenCalled();
+  });
+
+  it("returns a stable failure when DNS resolution fails", async () => {
+    mockDnsFailure(new Error("simulated DNS failure"));
+
+    const result = await validateEndpointUrl(
+      "https://example.com/health"
+    );
+
+    expect(result).toEqual({
+      valid: false,
+      failureCode: "dns_resolution_failed"
+    });
+
+    expect(mockedRequest).not.toHaveBeenCalled();
   });
 });

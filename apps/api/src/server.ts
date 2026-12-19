@@ -1,7 +1,6 @@
-import { Pool } from "pg";
-import { drizzle } from "drizzle-orm/node-postgres";
 
-import * as schema from "./db/schema.js";
+import { db, pool } from "./db/client.js";
+import { auth } from "./auth.js";
 
 import { DrizzleGithubEventRepository } from "./db/event-repository.js";
 import { DrizzleHealthCheckRepository } from "./db/health-check-repository.js";
@@ -17,23 +16,24 @@ import {
   HealthCheckScheduler
 } from "./health-check/health-check-scheduler.js";
 
+import {
+  DrizzleWorkspaceEndpointRepository
+} from "./db/workspace-endpoint-repository.js";
+
 async function main() {
   const config = loadConfig();
 
-  const pool = new Pool({
-    connectionString: config.DATABASE_URL,
-    max: 10,
-    connectionTimeoutMillis: 5_000
-  });
-
-  const db = drizzle(pool, { schema });
-
+  // Initialize repositories before creating the Express application.
   const eventRepository =
     new DrizzleGithubEventRepository(db);
+
+  const workspaceEndpointRepository =
+  new DrizzleWorkspaceEndpointRepository(db);
 
   const healthCheckRepository =
     new DrizzleHealthCheckRepository(db);
 
+  // Initialize the existing health-check scheduler.
   const healthCheckScheduler = new HealthCheckScheduler({
     repository: healthCheckRepository,
 
@@ -51,9 +51,12 @@ async function main() {
     batchLimit: config.HEALTH_CHECK_BATCH_LIMIT
   });
 
+  // Create the Express application exactly once.
   const app = createApp({
     githubWebhookSecret: config.GITHUB_WEBHOOK_SECRET,
     eventRepository,
+    auth,
+    workspaceEndpointRepository,
 
     readinessCheck: async () => {
       await pool.query("SELECT 1");
