@@ -1,0 +1,3 @@
+ALTER TABLE "github_events" ADD COLUMN "installation_record_id" uuid;--> statement-breakpoint
+ALTER TABLE "github_events" ADD CONSTRAINT "github_events_installation_record_id_github_app_installations_id_fk" FOREIGN KEY ("installation_record_id") REFERENCES "public"."github_app_installations"("id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
+CREATE INDEX "github_events_installation_received_idx" ON "github_events" USING btree ("installation_record_id","received_at");
