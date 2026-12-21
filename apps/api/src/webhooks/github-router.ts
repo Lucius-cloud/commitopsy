@@ -37,6 +37,22 @@ const acceptedEventNames = new Set([
   "deployment_status"
 ]);
 
+const githubInstallationIdSchema = z.union([
+  z.number()
+    .int()
+    .positive()
+    .max(Number.MAX_SAFE_INTEGER)
+    .transform(String),
+
+  z.string().regex(/^[1-9]\d{0,29}$/)
+]);
+
+const githubAppInstallationPayloadSchema = z.object({
+  installation: z.object({
+    id: githubInstallationIdSchema
+  }).passthrough()
+}).passthrough();
+
 // -----------------------------------------------------------------------------
 // Dependencies
 // -----------------------------------------------------------------------------
@@ -45,6 +61,14 @@ export interface GithubWebhookDependencies {
   secret: string;
 
   events: GithubEventRepository;
+
+  /**
+   * Enabled when the GitHub App is configured.
+   *
+   * Legacy generic webhook mode remains available when the App
+   * integration has not been configured.
+   */
+  requireInstallationAuthorization?: boolean;
 }
 
 // -----------------------------------------------------------------------------
@@ -87,7 +111,7 @@ export function createGithubWebhookRouter(
         }
 
         // ---------------------------------------------------------------------
-        // 2. Verify the GitHub webhook signature.
+        // 2. Verify GitHub's HMAC signature.
         // ---------------------------------------------------------------------
 
         const signature =
@@ -108,7 +132,7 @@ export function createGithubWebhookRouter(
         }
 
         // ---------------------------------------------------------------------
-        // 3. Validate webhook delivery identity.
+        // 3. Validate delivery identity.
         // ---------------------------------------------------------------------
 
         const deliveryId = deliveryIdSchema.safeParse(
@@ -124,7 +148,7 @@ export function createGithubWebhookRouter(
         }
 
         // ---------------------------------------------------------------------
-        // 4. Read the event type.
+        // 4. Read event type.
         // ---------------------------------------------------------------------
 
         const eventName = req.get("x-github-event");
@@ -138,7 +162,7 @@ export function createGithubWebhookRouter(
         }
 
         // ---------------------------------------------------------------------
-        // 5. Parse JSON only after validating the signature.
+        // 5. Parse JSON only after signature verification.
         // ---------------------------------------------------------------------
 
         let payload: unknown;
@@ -156,7 +180,7 @@ export function createGithubWebhookRouter(
         }
 
         // ---------------------------------------------------------------------
-        // 6. Acknowledge unsupported events without persisting them.
+        // 6. Ignore unsupported events.
         // ---------------------------------------------------------------------
 
         if (
@@ -174,7 +198,35 @@ export function createGithubWebhookRouter(
         }
 
         // ---------------------------------------------------------------------
-        // 7. Normalize the event.
+        // 7. Validate GitHub App installation identity when enabled.
+        //
+        // GitHub's signed payload contains installation.id.
+        // The ID is only an external lookup key; it is not trusted
+        // as proof of workspace ownership.
+        // ---------------------------------------------------------------------
+
+        let githubInstallationId: string | null = null;
+
+        if (dependencies.requireInstallationAuthorization) {
+          const parsedInstallation =
+            githubAppInstallationPayloadSchema.safeParse(
+              payload
+            );
+
+          if (!parsedInstallation.success) {
+            res.status(400).json({
+              error: "invalid_event_payload"
+            });
+
+            return;
+          }
+
+          githubInstallationId =
+            parsedInstallation.data.installation.id;
+        }
+
+        // ---------------------------------------------------------------------
+        // 8. Normalize the event.
         // ---------------------------------------------------------------------
 
         const canonicalEvent = normalizeGithubEvent(
@@ -195,16 +247,55 @@ export function createGithubWebhookRouter(
         }
 
         // ---------------------------------------------------------------------
-        // 8. Persist idempotently.
+        // 9. Persist through the appropriate ingestion boundary.
         // ---------------------------------------------------------------------
 
-        const inserted = await dependencies.events.saveOnce(
-          canonicalEvent
-        );
+        let duplicate: boolean;
+
+        if (githubInstallationId !== null) {
+          const persistence =
+            await dependencies.events.saveOnceFromInstallation(
+              canonicalEvent,
+              githubInstallationId
+            );
+
+          // An unknown, inactive, suspended, removed, or unlinked
+          // installation/repository must never introduce evidence.
+          //
+          // Acknowledge permanently unauthorized deliveries without
+          // revealing whether an installation belongs to another workspace.
+          if (
+            persistence.status === "installation_not_authorized" ||
+            persistence.status === "repository_not_authorized"
+          ) {
+            res.status(202).json({
+              received: true,
+              ignored: true,
+              reason: "installation_or_repository_not_authorized",
+              deliveryId: deliveryId.data
+            });
+
+            return;
+          }
+
+          duplicate =
+            persistence.status === "duplicate";
+        } else {
+          // Existing generic webhook behavior.
+          const inserted = await dependencies.events.saveOnce(
+            canonicalEvent
+          );
+
+          duplicate = !inserted;
+        }
+
+        // ---------------------------------------------------------------------
+        // 10. Acknowledge successful ingestion.
+        // ---------------------------------------------------------------------
 
         res.status(202).json({
           received: true,
-          duplicate: !inserted,
+          duplicate,
           eventName,
           deliveryId: deliveryId.data
         });
@@ -220,8 +311,8 @@ export function createGithubWebhookRouter(
           return;
         }
 
-        // Persistence and unexpected errors go through centralized
-        // error handling. GitHub can retry failed deliveries.
+        // Unexpected/database errors propagate to centralized handling.
+        // GitHub can retry failed deliveries.
         next(error);
       }
     }
