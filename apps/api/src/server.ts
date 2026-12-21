@@ -2,8 +2,41 @@
 import { db, pool } from "./db/client.js";
 import { auth } from "./auth.js";
 
-import { DrizzleGithubEventRepository } from "./db/event-repository.js";
-import { DrizzleHealthCheckRepository } from "./db/health-check-repository.js";
+import {
+  DrizzleGithubEventRepository
+} from "./db/event-repository.js";
+
+import {
+  DrizzleHealthCheckRepository
+} from "./db/health-check-repository.js";
+
+import {
+  DrizzleWorkspaceEndpointRepository
+} from "./db/workspace-endpoint-repository.js";
+
+import {
+  DrizzleGithubAppConnectionStateRepository
+} from "./db/github-app-connection-state-repository.js";
+
+import {
+  DrizzleGithubAppInstallationRepository
+} from "./db/github-app-installation-repository.js";
+
+import {
+  DrizzleGithubAppRepositorySyncRepository
+} from "./db/github-app-repository-sync-repository.js";
+
+import {
+  GithubAppClient
+} from "./github/github-app-client.js";
+
+import {
+  GithubAppInstallationClient
+} from "./github/github-app-installation-client.js";
+
+import {
+  GithubAppRepositorySyncService
+} from "./github/github-app-repository-sync-service.js";
 
 import { createApp } from "./app.js";
 import { loadConfig } from "./config.js";
@@ -16,24 +49,76 @@ import {
   HealthCheckScheduler
 } from "./health-check/health-check-scheduler.js";
 
-import {
-  DrizzleWorkspaceEndpointRepository
-} from "./db/workspace-endpoint-repository.js";
+// -----------------------------------------------------------------------------
+// Application startup
+// -----------------------------------------------------------------------------
 
 async function main() {
   const config = loadConfig();
 
-  // Initialize repositories before creating the Express application.
+  // ---------------------------------------------------------------------------
+  // Initialize existing repositories
+  // ---------------------------------------------------------------------------
+
   const eventRepository =
     new DrizzleGithubEventRepository(db);
 
   const workspaceEndpointRepository =
-  new DrizzleWorkspaceEndpointRepository(db);
+    new DrizzleWorkspaceEndpointRepository(db);
 
   const healthCheckRepository =
     new DrizzleHealthCheckRepository(db);
 
-  // Initialize the existing health-check scheduler.
+  // ---------------------------------------------------------------------------
+  // Initialize GitHub App integration when configured
+  // -----------------------------------------------------------------------------
+
+  const githubAppConfigured = Boolean(
+    config.GITHUB_APP_SLUG &&
+    config.GITHUB_APP_CLIENT_ID &&
+    config.GITHUB_APP_CLIENT_SECRET &&
+    config.GITHUB_APP_PRIVATE_KEY &&
+    config.GITHUB_APP_OAUTH_CALLBACK_URL
+  );
+
+  const githubApp = githubAppConfigured
+    ? {
+        slug: config.GITHUB_APP_SLUG!,
+        clientId: config.GITHUB_APP_CLIENT_ID!,
+        callbackUrl: config.GITHUB_APP_OAUTH_CALLBACK_URL!,
+
+        // Short-lived OAuth connection state.
+        stateRepository:
+          new DrizzleGithubAppConnectionStateRepository(db),
+
+        // Verified GitHub App installation ownership.
+        installationRepository:
+          new DrizzleGithubAppInstallationRepository(db),
+
+        // User OAuth, identity verification and accessible installations.
+        githubClient: new GithubAppClient({
+          clientId: config.GITHUB_APP_CLIENT_ID!,
+          clientSecret: config.GITHUB_APP_CLIENT_SECRET!,
+          callbackUrl: config.GITHUB_APP_OAUTH_CALLBACK_URL!
+        }),
+
+        // Installation-authenticated repository synchronization.
+        repositorySyncService:
+          new GithubAppRepositorySyncService(
+            new GithubAppInstallationClient({
+              clientId: config.GITHUB_APP_CLIENT_ID!,
+              privateKey: config.GITHUB_APP_PRIVATE_KEY!
+            }),
+
+            new DrizzleGithubAppRepositorySyncRepository(db)
+          )
+      }
+    : undefined;
+
+  // ---------------------------------------------------------------------------
+  // Initialize the existing health-check scheduler
+  // ---------------------------------------------------------------------------
+
   const healthCheckScheduler = new HealthCheckScheduler({
     repository: healthCheckRepository,
 
@@ -51,17 +136,29 @@ async function main() {
     batchLimit: config.HEALTH_CHECK_BATCH_LIMIT
   });
 
-  // Create the Express application exactly once.
+  // ---------------------------------------------------------------------------
+  // Create the Express application exactly once
+  // ---------------------------------------------------------------------------
+
   const app = createApp({
     githubWebhookSecret: config.GITHUB_WEBHOOK_SECRET,
     eventRepository,
     auth,
     workspaceEndpointRepository,
+    githubWebhookInstallationAuthorization: githubAppConfigured,
+
+    // With exactOptionalPropertyTypes enabled, omit the property
+    // completely when GitHub App integration is not configured.
+    ...(githubApp ? { githubApp } : {}),
 
     readinessCheck: async () => {
       await pool.query("SELECT 1");
     }
   });
+
+  // ---------------------------------------------------------------------------
+  // Start HTTP server
+  // ---------------------------------------------------------------------------
 
   const server = app.listen(config.PORT, () => {
     healthCheckScheduler.start();
@@ -72,18 +169,32 @@ async function main() {
         message: "Commitopsy API listening",
         port: config.PORT,
         env: config.NODE_ENV,
+
+        githubApp: {
+          enabled: githubAppConfigured
+        },
+
         healthCheckScheduler: {
           enabled: true,
+
           pollingIntervalMs:
             config.HEALTH_CHECK_POLL_INTERVAL_MS,
+
           maxConcurrentChecks:
             config.HEALTH_CHECK_MAX_CONCURRENT_CHECKS,
-          batchLimit: config.HEALTH_CHECK_BATCH_LIMIT,
+
+          batchLimit:
+            config.HEALTH_CHECK_BATCH_LIMIT,
+
           coordination: "single_process"
         }
       })
     );
   });
+
+  // ---------------------------------------------------------------------------
+  // Graceful shutdown
+  // ---------------------------------------------------------------------------
 
   let shuttingDown = false;
 
@@ -170,7 +281,9 @@ async function main() {
             level: "error",
             message: "Commitopsy shutdown failed",
             errorName:
-              error instanceof Error ? error.name : "UnknownError"
+              error instanceof Error
+                ? error.name
+                : "UnknownError"
           })
         );
 
@@ -183,9 +296,15 @@ async function main() {
   process.once("SIGTERM", () => shutdown("SIGTERM"));
 }
 
+// -----------------------------------------------------------------------------
+// Startup error handling
+// -----------------------------------------------------------------------------
+
 main().catch((error: unknown) => {
   const message =
-    error instanceof Error ? error.message : "Unknown startup error";
+    error instanceof Error
+      ? error.message
+      : "Unknown startup error";
 
   console.error(
     JSON.stringify({

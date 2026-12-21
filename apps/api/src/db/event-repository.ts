@@ -4,13 +4,17 @@ import type {
 } from "drizzle-orm/node-postgres";
 
 import {
-  eq
+  and,
+  eq,
+  isNull
 } from "drizzle-orm";
 
 import * as schema from "./schema.js";
 
 import {
   githubEvents,
+  githubAppInstallations,
+  githubAppRepositories,
   type GithubEventSummary,
   type SupportedGithubEventName
 } from "./schema.js";
@@ -34,7 +38,9 @@ export interface NewGithubEvent {
 
   commitSha: string | null;
 
-  // Optional for backward compatibility with existing event producers.
+  // Internal installation provenance.
+  // Only the verified ingestion path should populate this field
+
   sourceEventId?: string | null;
 
   deploymentId?: string | null;
@@ -46,15 +52,28 @@ export interface NewGithubEvent {
   summary: GithubEventSummary;
 }
 
+export type GithubAppEventPersistenceResult =
+  | { status: "inserted" }
+  | { status: "duplicate" }
+  | { status: "installation_not_authorized" }
+  | { status: "repository_not_authorized" };
+
 export interface GithubEventRepository {
   /**
-   * Returns true only when the event is newly persisted.
+   * Legacy persistence path.
    *
-   * Returns false when either:
-   * - The webhook delivery ID already exists.
-   * - The underlying GitHub source event already exists.
+   * Retained for existing generic webhook integrations.
    */
   saveOnce(event: NewGithubEvent): Promise<boolean>;
+
+  /**
+   * Verifies GitHub App installation/repository ownership and persists
+   * the event in the same PostgreSQL transaction.
+   */
+  saveOnceFromInstallation(
+    event: NewGithubEvent,
+    githubInstallationId: string
+  ): Promise<GithubAppEventPersistenceResult>;
 }
 
 // -----------------------------------------------------------------------------
@@ -69,16 +88,11 @@ export class DrizzleGithubEventRepository
   ) {}
 
   /**
-   * Persists an event exactly once.
+   * Legacy persistence path.
    *
-   * Two independent identities are enforced by PostgreSQL:
+   * PostgreSQL independently enforces:
    * - delivery_id
    * - repository_id + event_name + source_event_id
-   *
-   * A conflict on either unique constraint is treated as a duplicate.
-   *
-   * This is important because the same underlying deployment status
-   * could be delivered again with a different webhook delivery ID.
    */
   async saveOnce(
     event: NewGithubEvent
@@ -88,9 +102,13 @@ export class DrizzleGithubEventRepository
       .values({
         ...event,
 
-        sourceEventId: event.sourceEventId ?? null,
+        installationRecordId: null,
 
-        deploymentId: event.deploymentId ?? null,
+        sourceEventId:
+          event.sourceEventId ?? null,
+
+        deploymentId:
+          event.deploymentId ?? null,
 
         deploymentEnvironment:
           event.deploymentEnvironment ?? null,
@@ -98,7 +116,6 @@ export class DrizzleGithubEventRepository
         deploymentState:
           event.deploymentState ?? null
       })
-      // Targetless conflict handling covers both unique identities.
       .onConflictDoNothing()
       .returning({
         id: githubEvents.id
@@ -106,15 +123,145 @@ export class DrizzleGithubEventRepository
 
     return inserted.length === 1;
   }
+
+  /**
+   * GitHub App webhook ingestion.
+   *
+   * The authorization checks and event insertion execute inside
+   * one PostgreSQL transaction.
+   *
+   * Lock ordering:
+   * 1. Installation
+   * 2. Repository
+   * 3. Event insertion
+   *
+   * This is consistent with repository synchronization, which locks
+   * the installation before updating repository records.
+   */
+  async saveOnceFromInstallation(
+    event: NewGithubEvent,
+    githubInstallationId: string
+  ): Promise<GithubAppEventPersistenceResult> {
+    return this.db.transaction(async (tx) => {
+      // -----------------------------------------------------------------------
+      // 1. Resolve and lock the verified installation.
+      //
+      // FOR SHARE prevents a concurrent status update/removal from
+      // invalidating authorization before the event is persisted.
+      // -----------------------------------------------------------------------
+
+      const installations = await tx
+        .select({
+          id: githubAppInstallations.id,
+          status: githubAppInstallations.status
+        })
+        .from(githubAppInstallations)
+        .where(
+          eq(
+            githubAppInstallations.installationId,
+            githubInstallationId
+          )
+        )
+        .for("share")
+        .limit(1);
+
+      const installation = installations[0];
+
+      if (
+        !installation ||
+        installation.status !== "active"
+      ) {
+        return {
+          status: "installation_not_authorized"
+        };
+      }
+
+      // -----------------------------------------------------------------------
+      // 2. Verify the repository belongs to this exact installation.
+      //
+      // A matching repository ID under a different installation is not
+      // sufficient.
+      //
+      // Removed and disabled repositories are rejected.
+      // -----------------------------------------------------------------------
+
+      const repositories = await tx
+        .select({
+          id: githubAppRepositories.id
+        })
+        .from(githubAppRepositories)
+        .where(
+          and(
+            eq(
+              githubAppRepositories.installationRecordId,
+              installation.id
+            ),
+            eq(
+              githubAppRepositories.repositoryId,
+              event.repositoryId
+            ),
+            eq(
+              githubAppRepositories.disabled,
+              false
+            ),
+            isNull(
+              githubAppRepositories.removedAt
+            )
+          )
+        )
+        .for("share")
+        .limit(1);
+
+      if (repositories.length !== 1) {
+        return {
+          status: "repository_not_authorized"
+        };
+      }
+
+      // -----------------------------------------------------------------------
+      // 3. Persist the event with verified internal provenance.
+      //
+      // The installation record ID comes from PostgreSQL, never from the
+      // webhook payload.
+      //
+      // Both existing unique event identities remain enforced.
+      // -----------------------------------------------------------------------
+
+      const inserted = await tx
+        .insert(githubEvents)
+        .values({
+          ...event,
+
+          installationRecordId: installation.id,
+
+          sourceEventId:
+            event.sourceEventId ?? null,
+
+          deploymentId:
+            event.deploymentId ?? null,
+
+          deploymentEnvironment:
+            event.deploymentEnvironment ?? null,
+
+          deploymentState:
+            event.deploymentState ?? null
+        })
+        .onConflictDoNothing()
+        .returning({
+          id: githubEvents.id
+        });
+
+      return inserted.length === 1
+        ? { status: "inserted" }
+        : { status: "duplicate" };
+    });
+  }
 }
 
 // -----------------------------------------------------------------------------
 // Read-only diagnostics
 // -----------------------------------------------------------------------------
 
-/**
- * Read-only lookup useful for webhook diagnostics.
- */
 export async function findEventByDeliveryId(
   db: NodePgDatabase<typeof schema>,
   deliveryId: string
@@ -123,7 +270,10 @@ export async function findEventByDeliveryId(
     .select()
     .from(githubEvents)
     .where(
-      eq(githubEvents.deliveryId, deliveryId)
+      eq(
+        githubEvents.deliveryId,
+        deliveryId
+      )
     )
     .limit(1);
 

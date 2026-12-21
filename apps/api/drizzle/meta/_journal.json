@@ -29,6 +29,27 @@
       "when": 1797660192841,
       "tag": "0003_amusing_karnak",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797670379149,
+      "tag": "0004_same_xorn",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797833088047,
+      "tag": "0005_low_forgotten_one",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797841154036,
+      "tag": "0006_talented_korath",
+      "breakpoints": true
     }
   ]
 }

@@ -30,6 +30,11 @@ import {
   createWorkspaceEndpointsRouter
 } from "./routes/workspace-endpoints.js";
 
+import {
+  createGithubAppRouter,
+  type GithubAppRouterDependencies
+} from "./routes/github-app.js";
+
 // -----------------------------------------------------------------------------
 // Application dependencies
 // -----------------------------------------------------------------------------
@@ -41,7 +46,12 @@ export interface AppDependencies {
 
   workspaceEndpointRepository?: DrizzleWorkspaceEndpointRepository;
 
+  githubWebhookInstallationAuthorization?: boolean;
+
   auth?: typeof auth;
+
+  // Optional during development until the GitHub App is configured.
+  githubApp?: Omit<GithubAppRouterDependencies, "auth">;
 
   readinessCheck?: () => Promise<void>;
 }
@@ -54,13 +64,23 @@ export function createApp(dependencies: AppDependencies) {
   const app = express();
 
   const authInstance = dependencies.auth;
+
   const workspaceRepository =
     dependencies.workspaceEndpointRepository;
 
-  // Fail at startup rather than silently exposing an incomplete API.
+  // ---------------------------------------------------------------------------
+  // Startup dependency validation
+  // ---------------------------------------------------------------------------
+
   if (authInstance && !workspaceRepository) {
     throw new Error(
       "Workspace endpoint repository is required when authentication is enabled"
+    );
+  }
+
+  if (dependencies.githubApp && !authInstance) {
+    throw new Error(
+      "Authentication is required when GitHub App integration is enabled"
     );
   }
 
@@ -78,7 +98,10 @@ export function createApp(dependencies: AppDependencies) {
     "/api/webhooks",
     createGithubWebhookRouter({
       secret: dependencies.githubWebhookSecret,
-      events: dependencies.eventRepository
+      events: dependencies.eventRepository,
+      requireInstallationAuthorization:
+        dependencies.githubWebhookInstallationAuthorization ?? false
+
     })
   );
 
@@ -152,6 +175,25 @@ export function createApp(dependencies: AppDependencies) {
   app.use(express.json({
     limit: "100kb"
   }));
+
+  // ---------------------------------------------------------------------------
+  // GitHub App connection API
+  //
+  // Routes:
+  // POST /api/workspaces/:workspaceId/github-app/connect
+  // GET  /api/github-app/setup
+  // GET  /api/github-app/oauth/callback
+  // ---------------------------------------------------------------------------
+
+  if (dependencies.githubApp && authInstance) {
+    app.use(
+      "/api",
+      createGithubAppRouter({
+        auth: authInstance,
+        ...dependencies.githubApp
+      })
+    );
+  }
 
   // ---------------------------------------------------------------------------
   // Protected workspace endpoint API
