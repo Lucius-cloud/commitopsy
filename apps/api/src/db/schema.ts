@@ -28,6 +28,16 @@ export type SupportedGithubEventName =
   | "deployment"
   | "deployment_status";
 
+export type GithubAppInstallationStatus =
+  | "active"
+  | "suspended"
+  | "removed";
+
+export type GithubAppConnectionStage =
+  | "installation"
+  | "oauth"
+  | "processing";
+
 export type GithubEventSummary = Record<string, unknown>;
 
 export type HealthCheckOutcome = "healthy" | "unhealthy";
@@ -51,6 +61,10 @@ export type IncidentStatus = "open" | "resolved";
  *   - deployment: deployment ID
  *   - deployment_status: individual deployment status ID
  *
+ * installationRecordId:
+ *   Internal identity of the verified GitHub App installation
+ *   that authorized the event.
+ *
  * These identities must not be conflated.
  */
 export const githubEvents = pgTable(
@@ -69,6 +83,20 @@ export const githubEvents = pgTable(
     repositoryId: text("repository_id").notNull(),
 
     repositoryFullName: text("repository_full_name").notNull(),
+
+    // Verified internal GitHub App installation provenance.
+    //
+    // Nullable for historical events and legacy generic webhook events.
+    // New GitHub App events must populate this through the authorized
+    // event-persistence path.
+    //
+    // The referenced installation record is retained historically.
+    installationRecordId: uuid("installation_record_id").references(
+      () => githubAppInstallations.id,
+      {
+        onDelete: "restrict"
+      }
+    ),
 
     occurredAt: timestamp("occurred_at", {
       withTimezone: true,
@@ -124,6 +152,12 @@ export const githubEvents = pgTable(
     index("github_events_repository_occurred_idx").on(
       table.repositoryFullName,
       table.occurredAt
+    ),
+
+    // Supports installation-scoped event history and provenance queries.
+    index("github_events_installation_received_idx").on(
+      table.installationRecordId,
+      table.receivedAt
     ),
 
     // Supports deployment evidence lookup by repository, environment,
@@ -237,6 +271,483 @@ export const workspaceMembers = pgTable(
     check(
       "workspace_members_role_check",
       sql`${table.role} IN ('owner', 'admin', 'member')`
+    )
+  ]
+);
+
+// -----------------------------------------------------------------------------
+// GitHub App installations
+// -----------------------------------------------------------------------------
+
+/**
+ * A verified GitHub App installation belongs to exactly one workspace.
+ *
+ * installationId is GitHub's stable installation identifier, stored as
+ * text to avoid JavaScript integer precision problems.
+ *
+ * Removed installations remain persisted for historical integrity.
+ *
+ * repositorySyncGeneration:
+ *   Highest repository synchronization attempt generation issued.
+ *   A generation is incremented before a remote synchronization begins.
+ *   Completion must verify that its generation is still current before
+ *   applying repository changes.
+ *
+ * repositoriesSyncedAt:
+ *   Timestamp of the most recent successfully completed synchronization.
+ *   A failed synchronization must never update this timestamp.
+ */
+export const githubAppInstallations = pgTable(
+  "github_app_installations",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, {
+        onDelete: "restrict"
+      }),
+
+    installationId: text("installation_id").notNull(),
+
+    // Stable GitHub account ID; login is display metadata only.
+    accountId: text("account_id").notNull(),
+
+    accountLogin: text("account_login").notNull(),
+
+    accountType: text("account_type").notNull(),
+
+    repositorySelection: text("repository_selection").notNull(),
+
+    permissions: jsonb("permissions")
+      .$type<Record<string, string>>()
+      .notNull()
+      .default({}),
+
+    events: jsonb("events")
+      .$type<string[]>()
+      .notNull()
+      .default([]),
+
+    status: text("status")
+      .$type<GithubAppInstallationStatus>()
+      .notNull()
+      .default("active"),
+
+    linkedByUserId: text("linked_by_user_id").references(
+      () => user.id,
+      { onDelete: "set null" }
+    ),
+
+    suspendedAt: timestamp("suspended_at", {
+      withTimezone: true,
+      mode: "date"
+    }),
+
+    removedAt: timestamp("removed_at", {
+      withTimezone: true,
+      mode: "date"
+    }),
+
+    githubCreatedAt: timestamp("github_created_at", {
+      withTimezone: true,
+      mode: "date"
+    }),
+
+    // Highest synchronization attempt generation issued for this installation.
+    repositorySyncGeneration: integer(
+      "repository_sync_generation"
+    )
+      .notNull()
+      .default(0),
+
+    // Last successfully completed repository synchronization.
+    repositoriesSyncedAt: timestamp(
+      "repositories_synced_at",
+      {
+        withTimezone: true,
+        mode: "date"
+      }
+    ),
+
+    createdAt: timestamp("created_at", {
+      withTimezone: true,
+      mode: "date"
+    })
+      .notNull()
+      .defaultNow(),
+
+    updatedAt: timestamp("updated_at", {
+      withTimezone: true,
+      mode: "date"
+    })
+      .notNull()
+      .defaultNow()
+  },
+  (table) => [
+    // One GitHub installation cannot belong to multiple workspaces.
+    uniqueIndex("github_app_installations_installation_id_uq")
+      .on(table.installationId),
+
+    // Prevent the same active or suspended GitHub account installation
+    // from being claimed by another workspace.
+    uniqueIndex("github_app_installations_active_account_uq")
+      .on(table.accountId)
+      .where(sql`${table.status} IN ('active', 'suspended')`),
+
+    index("github_app_installations_workspace_status_idx").on(
+      table.workspaceId,
+      table.status
+    ),
+
+    check(
+      "github_app_installations_installation_id_check",
+      sql`${table.installationId} ~ '^[1-9][0-9]{0,29}$'`
+    ),
+
+    check(
+      "github_app_installations_account_id_check",
+      sql`${table.accountId} ~ '^[1-9][0-9]{0,29}$'`
+    ),
+
+    check(
+      "github_app_installations_account_login_check",
+      sql`length(trim(${table.accountLogin})) BETWEEN 1 AND 255`
+    ),
+
+    check(
+      "github_app_installations_account_type_check",
+      sql`${table.accountType} IN ('User', 'Organization')`
+    ),
+
+    check(
+      "github_app_installations_repository_selection_check",
+      sql`${table.repositorySelection} IN ('all', 'selected')`
+    ),
+
+    check(
+      "github_app_installations_status_check",
+      sql`${table.status} IN ('active', 'suspended', 'removed')`
+    ),
+
+    check(
+      "github_app_installations_lifecycle_check",
+      sql`(
+        ${table.status} = 'active'
+        AND ${table.suspendedAt} IS NULL
+        AND ${table.removedAt} IS NULL
+      ) OR (
+        ${table.status} = 'suspended'
+        AND ${table.suspendedAt} IS NOT NULL
+        AND ${table.removedAt} IS NULL
+      ) OR (
+        ${table.status} = 'removed'
+        AND ${table.removedAt} IS NOT NULL
+      )`
+    ),
+
+    check(
+      "github_app_installations_repository_sync_generation_check",
+      sql`${table.repositorySyncGeneration} >= 0`
+    ),
+
+    check(
+      "github_app_installations_repositories_synced_at_check",
+      sql`${table.repositoriesSyncedAt} IS NULL
+        OR ${table.repositorySyncGeneration} > 0`
+    )
+  ]
+);
+
+// -----------------------------------------------------------------------------
+// GitHub App repositories
+// -----------------------------------------------------------------------------
+
+/**
+ * Repository catalogue synchronized from a verified GitHub App installation.
+ *
+ * Repository identity:
+ *   (installationRecordId, repositoryId)
+ *
+ * Repository IDs are GitHub's stable numeric identifiers stored as text.
+ * Names, full names and owner logins are mutable display metadata.
+ *
+ * lastSeenSyncGeneration:
+ *   The most recent successfully applied synchronization generation
+ *   in which this repository was present.
+ *
+ * removedAt:
+ *   NULL means currently accessible through this installation.
+ *   A timestamp means the repository was absent from a later complete
+ *   synchronization snapshot.
+ *
+ * Repository records are retained after removal.
+ * Historical GitHub event evidence and endpoint mappings are not deleted.
+ */
+export const githubAppRepositories = pgTable(
+  "github_app_repositories",
+  {
+    id: uuid("id")
+      .defaultRandom()
+      .primaryKey(),
+
+    // Internal UUID of the verified GitHub App installation record.
+    installationRecordId: uuid("installation_record_id")
+      .notNull()
+      .references(
+        () => githubAppInstallations.id,
+        {
+          onDelete: "restrict"
+        }
+      ),
+
+    // Stable GitHub repository ID.
+    repositoryId: text("repository_id").notNull(),
+
+    name: text("name").notNull(),
+
+    fullName: text("full_name").notNull(),
+
+    // Stable GitHub owner ID.
+    ownerId: text("owner_id").notNull(),
+
+    // Mutable owner login, retained for display.
+    ownerLogin: text("owner_login").notNull(),
+
+    visibility: text("visibility")
+      .$type<"public" | "private" | "internal">()
+      .notNull(),
+
+    isPrivate: boolean("is_private").notNull(),
+
+    htmlUrl: text("html_url").notNull(),
+
+    defaultBranch: text("default_branch"),
+
+    archived: boolean("archived")
+      .notNull()
+      .default(false),
+
+    disabled: boolean("disabled")
+      .notNull()
+      .default(false),
+
+    githubCreatedAt: timestamp("github_created_at", {
+      withTimezone: true,
+      mode: "date"
+    }).notNull(),
+
+    githubUpdatedAt: timestamp("github_updated_at", {
+      withTimezone: true,
+      mode: "date"
+    }).notNull(),
+
+    // Generation of the most recent successfully applied sync
+    // containing this repository.
+    lastSeenSyncGeneration: integer(
+      "last_seen_sync_generation"
+    ).notNull(),
+
+    // NULL means currently accessible through this installation.
+    removedAt: timestamp("removed_at", {
+      withTimezone: true,
+      mode: "date"
+    }),
+
+    createdAt: timestamp("created_at", {
+      withTimezone: true,
+      mode: "date"
+    })
+      .notNull()
+      .defaultNow(),
+
+    updatedAt: timestamp("updated_at", {
+      withTimezone: true,
+      mode: "date"
+    })
+      .notNull()
+      .defaultNow()
+  },
+  (table) => [
+    // A repository may only appear once per installation.
+    uniqueIndex(
+      "github_app_repositories_installation_repository_uq"
+    ).on(
+      table.installationRecordId,
+      table.repositoryId
+    ),
+
+    // Efficient lookup of currently accessible repositories.
+    index(
+      "github_app_repositories_active_lookup_idx"
+    )
+      .on(
+        table.installationRecordId,
+        table.fullName
+      )
+      .where(sql`${table.removedAt} IS NULL`),
+
+    // Supports generation-based removal reconciliation.
+    index(
+      "github_app_repositories_generation_idx"
+    ).on(
+      table.installationRecordId,
+      table.lastSeenSyncGeneration
+    ),
+
+    check(
+      "github_app_repositories_repository_id_check",
+      sql`${table.repositoryId} ~ '^[1-9][0-9]{0,29}$'`
+    ),
+
+    check(
+      "github_app_repositories_owner_id_check",
+      sql`${table.ownerId} ~ '^[1-9][0-9]{0,29}$'`
+    ),
+
+    check(
+      "github_app_repositories_name_check",
+      sql`length(trim(${table.name})) BETWEEN 1 AND 100`
+    ),
+
+    check(
+      "github_app_repositories_full_name_check",
+      sql`length(trim(${table.fullName})) BETWEEN 1 AND 255`
+    ),
+
+    check(
+      "github_app_repositories_owner_login_check",
+      sql`length(trim(${table.ownerLogin})) BETWEEN 1 AND 255`
+    ),
+
+    check(
+      "github_app_repositories_visibility_check",
+      sql`${table.visibility} IN ('public', 'private', 'internal')`
+    ),
+
+    check(
+      "github_app_repositories_html_url_check",
+      sql`${table.htmlUrl} ~ '^https://github[.]com/'`
+    ),
+
+    check(
+      "github_app_repositories_default_branch_check",
+      sql`${table.defaultBranch} IS NULL
+        OR length(${table.defaultBranch}) <= 255`
+    ),
+
+    check(
+      "github_app_repositories_generation_check",
+      sql`${table.lastSeenSyncGeneration} > 0`
+    )
+  ]
+);
+
+// -----------------------------------------------------------------------------
+// GitHub App connection states
+// -----------------------------------------------------------------------------
+
+/**
+ * Short-lived, single-use records for the GitHub App installation flow.
+ *
+ * stateHash stores only a SHA-256 digest of the browser state.
+ *
+ * The PKCE verifier is retained only while the OAuth callback is pending.
+ * Temporary GitHub access tokens are never persisted here.
+ *
+ * State transitions:
+ *   installation -> oauth -> processing -> deleted
+ */
+export const githubAppConnectionStates = pgTable(
+  "github_app_connection_states",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+
+    stateHash: text("state_hash").notNull(),
+
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, {
+        onDelete: "cascade"
+      }),
+
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, {
+        onDelete: "cascade"
+      }),
+
+    stage: text("stage")
+      .$type<GithubAppConnectionStage>()
+      .notNull()
+      .default("installation"),
+
+    // Untrusted until verified against the GitHub user's installations.
+    installationId: text("installation_id"),
+
+    // Temporary PKCE verifier, needed for the OAuth code exchange.
+    codeVerifier: text("code_verifier"),
+
+    expiresAt: timestamp("expires_at", {
+      withTimezone: true,
+      mode: "date"
+    }).notNull(),
+
+    createdAt: timestamp("created_at", {
+      withTimezone: true,
+      mode: "date"
+    })
+      .notNull()
+      .defaultNow()
+  },
+  (table) => [
+    uniqueIndex("github_app_connection_states_state_hash_uq")
+      .on(table.stateHash),
+
+    index("github_app_connection_states_expiry_idx")
+      .on(table.expiresAt),
+
+    index("github_app_connection_states_user_workspace_idx")
+      .on(table.userId, table.workspaceId),
+
+    check(
+      "github_app_connection_states_state_hash_check",
+      sql`${table.stateHash} ~ '^[a-f0-9]{64}$'`
+    ),
+
+    check(
+      "github_app_connection_states_stage_check",
+      sql`${table.stage} IN ('installation', 'oauth', 'processing')`
+    ),
+
+    check(
+      "github_app_connection_states_transition_check",
+      sql`(
+        ${table.stage} = 'installation'
+        AND ${table.installationId} IS NULL
+        AND ${table.codeVerifier} IS NULL
+      ) OR (
+        ${table.stage} IN ('oauth', 'processing')
+        AND ${table.installationId} IS NOT NULL
+        AND ${table.codeVerifier} IS NOT NULL
+      )`
+    ),
+
+    check(
+      "github_app_connection_states_installation_id_check",
+      sql`${table.installationId} IS NULL
+        OR ${table.installationId} ~ '^[1-9][0-9]{0,29}$'`
+    ),
+
+    check(
+      "github_app_connection_states_pkce_verifier_check",
+      sql`${table.codeVerifier} IS NULL
+        OR length(${table.codeVerifier}) BETWEEN 43 AND 128`
+    ),
+
+    check(
+      "github_app_connection_states_expiry_check",
+      sql`${table.expiresAt} > ${table.createdAt}`
     )
   ]
 );
