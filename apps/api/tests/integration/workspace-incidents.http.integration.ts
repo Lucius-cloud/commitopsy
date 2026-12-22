@@ -26,7 +26,6 @@ import {
 import { db, pool } from "../../src/db/client.js";
 
 import {
-  user,
   workspaces,
   workspaceMembers,
   monitoredEndpoints,
@@ -137,37 +136,28 @@ app.use(
 let databaseReady = false;
 
 const testUserIds: string[] = [];
-
 const testWorkspaceIds: string[] = [];
-
 const testEndpointIds: number[] = [];
-
 const testInstallationRecordIds: string[] = [];
-
 const createdRepositoryIds = new Set<string>();
 
 let ownerAId: string;
-
 let memberAId: string;
-
 let ownerBId: string;
 
 let workspaceAId: string;
-
 let workspaceBId: string;
 
 let endpointAId: number;
-
+let endpointA2Id: number;
 let endpointBId: number;
 
 let incidentAId: number;
-
+let incidentA2Id: number;
 let incidentBId: number;
 
 let ownerACookie: string;
-
 let memberACookie: string;
-
 let ownerBCookie: string;
 
 // -----------------------------------------------------------------------------
@@ -176,9 +166,7 @@ let ownerBCookie: string;
 
 let githubIdCounter = 0;
 
-/**
- * Generates unique numeric GitHub resource identifiers.
- */
+/** Generates unique numeric GitHub resource identifiers. */
 function nextGithubId(): string {
   githubIdCounter += 1;
 
@@ -188,9 +176,7 @@ function nextGithubId(): string {
   ).toString();
 }
 
-/**
- * Generates compact deployment resource identifiers.
- */
+/** Generates compact deployment resource identifiers. */
 function newGithubResourceId(): string {
   return randomUUID()
     .replaceAll("-", "")
@@ -211,13 +197,20 @@ function investigationPath(
   );
 }
 
+function workspaceIncidentsPath(
+  workspaceId: string
+): string {
+  return (
+    `/api/workspaces/${workspaceId}` +
+    "/incidents"
+  );
+}
+
 // -----------------------------------------------------------------------------
 // Better Auth test helpers
 // -----------------------------------------------------------------------------
 
-function getCookieHeader(
-  headers: Headers
-): string {
+function getCookieHeader(headers: Headers): string {
   const cookie = headers.get("cookie");
 
   if (!cookie) {
@@ -229,9 +222,7 @@ function getCookieHeader(
   return cookie;
 }
 
-async function createTestUser(
-  name: string
-): Promise<string> {
+async function createTestUser(name: string): Promise<string> {
   if (!testHelpers) {
     throw new Error(
       "Better Auth test helpers have not been initialized"
@@ -241,9 +232,7 @@ async function createTestUser(
   const created = await testHelpers.saveUser(
     testHelpers.createUser({
       name,
-
       email: `${randomUUID()}@example.invalid`,
-
       emailVerified: true
     })
   );
@@ -253,9 +242,7 @@ async function createTestUser(
   return created.id;
 }
 
-async function createTestSession(
-  userId: string
-): Promise<string> {
+async function createTestSession(userId: string): Promise<string> {
   if (!testHelpers) {
     throw new Error(
       "Better Auth test helpers have not been initialized"
@@ -280,26 +267,18 @@ async function saveObservation(
   if (outcome === "healthy") {
     return healthCheckRepository.saveResult({
       endpointId,
-
       outcome: "healthy",
-
       httpStatus: 204,
-
       latencyMs: 25,
-
       failureCode: null
     });
   }
 
   return healthCheckRepository.saveResult({
     endpointId,
-
     outcome: "unhealthy",
-
     httpStatus: 503,
-
     latencyMs: 25,
-
     failureCode: "http_error"
   });
 }
@@ -307,34 +286,19 @@ async function saveObservation(
 /**
  * Creates an incident through the real health-check persistence flow.
  *
- * When resolved is true, the fixture contains:
- * - Two consecutive unhealthy observations.
- * - Two consecutive healthy recovery observations.
+ * A resolved fixture contains two consecutive unhealthy observations,
+ * followed by two consecutive healthy recovery observations.
  */
 async function createIncident(
   endpointId: number,
   resolved: boolean
 ): Promise<number> {
-  await saveObservation(
-    endpointId,
-    "unhealthy"
-  );
-
-  await saveObservation(
-    endpointId,
-    "unhealthy"
-  );
+  await saveObservation(endpointId, "unhealthy");
+  await saveObservation(endpointId, "unhealthy");
 
   if (resolved) {
-    await saveObservation(
-      endpointId,
-      "healthy"
-    );
-
-    await saveObservation(
-      endpointId,
-      "healthy"
-    );
+    await saveObservation(endpointId, "healthy");
+    await saveObservation(endpointId, "healthy");
   }
 
   const [created] = await db
@@ -375,36 +339,24 @@ async function createInstallation(
     .insert(githubAppInstallations)
     .values({
       workspaceId,
-
       installationId: nextGithubId(),
-
       accountId: nextGithubId(),
-
       accountLogin:
         `commitopsy-${randomUUID().slice(0, 12)}`,
-
       accountType: "Organization",
-
       repositorySelection: "selected",
-
       permissions: {
         contents: "read",
         metadata: "read"
       },
-
       events: [
         "deployment",
         "deployment_status"
       ],
-
       status: "active",
-
       githubCreatedAt: now,
-
       repositorySyncGeneration: 1,
-
       repositoriesSyncedAt: now,
-
       updatedAt: now
     })
     .returning({
@@ -417,9 +369,7 @@ async function createInstallation(
     );
   }
 
-  testInstallationRecordIds.push(
-    created.id
-  );
+  testInstallationRecordIds.push(created.id);
 
   return created.id;
 }
@@ -441,19 +391,13 @@ async function createDeploymentMapping(
     .insert(endpointDeploymentSources)
     .values({
       endpointId: input.endpointId,
-
       installationRecordId:
         input.installationRecordId,
-
       repositoryId: input.repositoryId,
-
       repositoryFullName:
         input.repositoryFullName,
-
       environment: "production",
-
       createdAt: input.createdAt,
-
       retiredAt: null
     })
     .returning({
@@ -487,9 +431,7 @@ interface DeploymentStatusFixture {
 async function insertDeploymentStatus(
   input: DeploymentStatusFixture
 ): Promise<number> {
-  createdRepositoryIds.add(
-    input.repositoryId
-  );
+  createdRepositoryIds.add(input.repositoryId);
 
   const result = await pool.query<{
     id: string;
@@ -529,29 +471,18 @@ async function insertDeploymentStatus(
     `,
     [
       randomUUID(),
-
       input.repositoryId,
-
       input.repositoryFullName,
-
       input.installationRecordId,
-
       input.occurredAt,
-
       "a".repeat(40),
-
       input.sourceEventId,
-
       input.deploymentId,
-
       "production",
-
       input.state,
-
       JSON.stringify({
         deploymentCreatedAt:
           input.deploymentCreatedAt.toISOString(),
-
         statusCreatedAt:
           input.occurredAt.toISOString()
       })
@@ -576,8 +507,8 @@ async function insertDeploymentStatus(
 /**
  * Captures persisted records used by the investigation.
  *
- * Comparing snapshots before and after the HTTP request verifies
- * that investigation reads do not mutate these records.
+ * Comparing snapshots before and after the HTTP request verifies that
+ * investigation reads do not mutate these records.
  */
 async function readPersistedEvidenceSnapshot() {
   const incidentRows = await pool.query(
@@ -654,11 +585,8 @@ async function readPersistedEvidenceSnapshot() {
 
   return {
     incidents: incidentRows.rows,
-
     healthChecks: healthRows.rows,
-
     deploymentSources: mappingRows.rows,
-
     deploymentStatuses: eventRows.rows
   };
 }
@@ -675,41 +603,15 @@ describe(
       // Verify required migrated tables.
       // -----------------------------------------------------------------------
 
-      await pool.query(
-        'SELECT 1 FROM "user" LIMIT 0'
-      );
-
-      await pool.query(
-        "SELECT 1 FROM workspaces LIMIT 0"
-      );
-
-      await pool.query(
-        "SELECT 1 FROM workspace_members LIMIT 0"
-      );
-
-      await pool.query(
-        "SELECT 1 FROM monitored_endpoints LIMIT 0"
-      );
-
-      await pool.query(
-        "SELECT 1 FROM health_check_results LIMIT 0"
-      );
-
-      await pool.query(
-        "SELECT 1 FROM incidents LIMIT 0"
-      );
-
-      await pool.query(
-        "SELECT 1 FROM endpoint_deployment_sources LIMIT 0"
-      );
-
-      await pool.query(
-        "SELECT 1 FROM github_app_installations LIMIT 0"
-      );
-
-      await pool.query(
-        "SELECT 1 FROM github_events LIMIT 0"
-      );
+      await pool.query('SELECT 1 FROM "user" LIMIT 0');
+      await pool.query("SELECT 1 FROM workspaces LIMIT 0");
+      await pool.query("SELECT 1 FROM workspace_members LIMIT 0");
+      await pool.query("SELECT 1 FROM monitored_endpoints LIMIT 0");
+      await pool.query("SELECT 1 FROM health_check_results LIMIT 0");
+      await pool.query("SELECT 1 FROM incidents LIMIT 0");
+      await pool.query("SELECT 1 FROM endpoint_deployment_sources LIMIT 0");
+      await pool.query("SELECT 1 FROM github_app_installations LIMIT 0");
+      await pool.query("SELECT 1 FROM github_events LIMIT 0");
 
       databaseReady = true;
 
@@ -718,7 +620,6 @@ describe(
       // -----------------------------------------------------------------------
 
       const context = await testAuth.$context;
-
       testHelpers = context.test;
 
       // -----------------------------------------------------------------------
@@ -746,12 +647,10 @@ describe(
         .values([
           {
             name: `Investigation Workspace A ${randomUUID()}`,
-
             personalOwnerUserId: ownerAId
           },
           {
             name: `Investigation Workspace B ${randomUUID()}`,
-
             personalOwnerUserId: ownerBId
           }
         ])
@@ -760,13 +659,10 @@ describe(
         });
 
       testWorkspaceIds.push(
-        ...createdWorkspaces.map(
-          (item) => item.id
-        )
+        ...createdWorkspaces.map((item) => item.id)
       );
 
       const workspaceA = createdWorkspaces[0];
-
       const workspaceB = createdWorkspaces[1];
 
       if (!workspaceA || !workspaceB) {
@@ -776,7 +672,6 @@ describe(
       }
 
       workspaceAId = workspaceA.id;
-
       workspaceBId = workspaceB.id;
 
       // -----------------------------------------------------------------------
@@ -788,29 +683,27 @@ describe(
         .values([
           {
             workspaceId: workspaceAId,
-
             userId: ownerAId,
-
             role: "owner"
           },
           {
             workspaceId: workspaceAId,
-
             userId: memberAId,
-
             role: "member"
           },
           {
             workspaceId: workspaceBId,
-
             userId: ownerBId,
-
             role: "owner"
           }
         ]);
 
       // -----------------------------------------------------------------------
-      // Create endpoints.
+      // Create endpoints in a deliberate, stable order.
+      //
+      // Index 0: Workspace A primary endpoint.
+      // Index 1: Workspace A secondary endpoint.
+      // Index 2: Workspace B endpoint.
       // -----------------------------------------------------------------------
 
       const createdEndpoints = await db
@@ -818,26 +711,26 @@ describe(
         .values([
           {
             workspaceId: workspaceAId,
-
             name: "Investigation Workspace A Endpoint",
-
             url:
               `https://${randomUUID()}.example.invalid/health`,
-
             intervalSeconds: 60,
-
+            enabled: true
+          },
+          {
+            workspaceId: workspaceAId,
+            name: "Investigation Workspace A Secondary Endpoint",
+            url:
+              `https://${randomUUID()}.example.invalid/health`,
+            intervalSeconds: 60,
             enabled: true
           },
           {
             workspaceId: workspaceBId,
-
             name: "Investigation Workspace B Endpoint",
-
             url:
               `https://${randomUUID()}.example.invalid/health`,
-
             intervalSeconds: 60,
-
             enabled: true
           }
         ])
@@ -846,36 +739,37 @@ describe(
         });
 
       testEndpointIds.push(
-        ...createdEndpoints.map(
-          (item) => item.id
-        )
+        ...createdEndpoints.map((item) => item.id)
       );
 
       const endpointA = createdEndpoints[0];
+      const endpointA2 = createdEndpoints[1];
+      const endpointB = createdEndpoints[2];
 
-      const endpointB = createdEndpoints[1];
-
-      if (!endpointA || !endpointB) {
+      if (!endpointA || !endpointA2 || !endpointB) {
         throw new Error(
           "Failed to create investigation endpoints"
         );
       }
 
       endpointAId = endpointA.id;
-
+      endpointA2Id = endpointA2.id;
       endpointBId = endpointB.id;
 
       // -----------------------------------------------------------------------
       // Create persisted incidents.
       //
-      // Workspace A receives a resolved incident with all four lifecycle
-      // health-check observations.
-      //
-      // Workspace B receives a separate open incident for isolation tests.
+      // Workspace A receives two resolved incidents.
+      // Workspace B receives one open incident for isolation tests.
       // -----------------------------------------------------------------------
 
       incidentAId = await createIncident(
         endpointAId,
+        true
+      );
+
+      incidentA2Id = await createIncident(
+        endpointA2Id,
         true
       );
 
@@ -924,13 +818,9 @@ describe(
 
       await createDeploymentMapping({
         endpointId: endpointAId,
-
         installationRecordId,
-
         repositoryId,
-
         repositoryFullName,
-
         createdAt: new Date(
           incident.startedAt.getTime() -
           20 * 60 * 1000
@@ -940,75 +830,50 @@ describe(
       // -----------------------------------------------------------------------
       // Create two statuses for the same deployment.
       //
-      // The later success should be the deployment correlation result.
-      // The investigation history should still return both statuses.
+      // The later success should be the correlation result. The investigation
+      // history should retain both status events.
       // -----------------------------------------------------------------------
 
-      const deploymentId =
-        newGithubResourceId();
+      const deploymentId = newGithubResourceId();
 
       await insertDeploymentStatus({
         installationRecordId,
-
         repositoryId,
-
         repositoryFullName,
-
-        sourceEventId:
-          newGithubResourceId(),
-
+        sourceEventId: newGithubResourceId(),
         deploymentId,
-
         occurredAt: new Date(
           incident.startedAt.getTime() -
           2 * 60 * 1000
         ),
-
         deploymentCreatedAt,
-
         state: "in_progress"
       });
 
       await insertDeploymentStatus({
         installationRecordId,
-
         repositoryId,
-
         repositoryFullName,
-
-        sourceEventId:
-          newGithubResourceId(),
-
+        sourceEventId: newGithubResourceId(),
         deploymentId,
-
         occurredAt: new Date(
           incident.startedAt.getTime() -
           60 * 1000
         ),
-
         deploymentCreatedAt,
-
         state: "success"
       });
 
       // -----------------------------------------------------------------------
-      // Create real Better Auth sessions.
+      // Create real Better Auth session cookies.
       // -----------------------------------------------------------------------
 
-      ownerACookie = await createTestSession(
-        ownerAId
-      );
-
-      memberACookie = await createTestSession(
-        memberAId
-      );
-
-      ownerBCookie = await createTestSession(
-        ownerBId
-      );
+      ownerACookie = await createTestSession(ownerAId);
+      memberACookie = await createTestSession(memberAId);
+      ownerBCookie = await createTestSession(ownerBId);
 
       // -----------------------------------------------------------------------
-      // Verify the test session.
+      // Verify the test session against Better Auth.
       // -----------------------------------------------------------------------
 
       const verifiedSession =
@@ -1018,9 +883,7 @@ describe(
           })
         });
 
-      expect(
-        verifiedSession?.user.id
-      ).toBe(ownerAId);
+      expect(verifiedSession?.user.id).toBe(ownerAId);
     });
 
     afterAll(async () => {
@@ -1042,7 +905,7 @@ describe(
           }
 
           // -------------------------------------------------------------------
-          // 2. Remove incidents before their health-check evidence.
+          // 2. Remove incidents and health-check evidence.
           // -------------------------------------------------------------------
 
           if (testEndpointIds.length > 0) {
@@ -1064,9 +927,9 @@ describe(
                 )
               );
 
-            // ---------------------------------------------------------------
-            // 3. Remove deployment mappings before installations/endpoints.
-            // ---------------------------------------------------------------
+            // -----------------------------------------------------------------
+            // 3. Remove deployment mappings.
+            // -----------------------------------------------------------------
 
             await db
               .delete(endpointDeploymentSources)
@@ -1077,9 +940,9 @@ describe(
                 )
               );
 
-            // ---------------------------------------------------------------
+            // -----------------------------------------------------------------
             // 4. Remove endpoints.
-            // ---------------------------------------------------------------
+            // -----------------------------------------------------------------
 
             await db
               .delete(monitoredEndpoints)
@@ -1146,7 +1009,134 @@ describe(
     });
 
     // -------------------------------------------------------------------------
-    // Authentication
+    // Incident list API: authentication and workspace isolation
+    // -------------------------------------------------------------------------
+
+    it(
+      "rejects unauthenticated incident-list requests",
+      async () => {
+        const response = await request(app)
+          .get(workspaceIncidentsPath(workspaceAId));
+
+        expect(response.status).toBe(401);
+
+        expect(response.body).toEqual({
+          error: "unauthorized"
+        });
+      }
+    );
+
+    it(
+      "does not expose an incident list to a different workspace",
+      async () => {
+        const response = await request(app)
+          .get(workspaceIncidentsPath(workspaceAId))
+          .set("Cookie", ownerBCookie);
+
+        expect(response.status).toBe(404);
+
+        expect(response.body).toEqual({
+          error: "workspace_not_found"
+        });
+      }
+    );
+
+    // -------------------------------------------------------------------------
+    // Incident list API: bounded cursor pagination
+    // -------------------------------------------------------------------------
+
+    it(
+      "lists workspace incidents with bounded cursor pagination",
+      async () => {
+        const path = workspaceIncidentsPath(workspaceAId);
+
+        const firstPage = await request(app)
+          .get(`${path}?limit=1`)
+          .set("Cookie", memberACookie);
+
+        expect(firstPage.status).toBe(200);
+        expect(firstPage.body.incidents).toHaveLength(1);
+
+        expect(firstPage.body.incidents[0]).toMatchObject({
+          id: incidentA2Id,
+          status: "resolved",
+          endpoint: {
+            id: endpointA2Id,
+            name:
+              "Investigation Workspace A Secondary Endpoint"
+          }
+        });
+
+        expect(firstPage.body.page).toEqual({
+          limit: 1,
+          hasMore: true,
+          nextCursor: String(incidentA2Id)
+        });
+
+        const nextPage = await request(app)
+          .get(
+            `${path}?limit=1&cursor=${firstPage.body.page.nextCursor}`
+          )
+          .set("Cookie", memberACookie);
+
+        expect(nextPage.status).toBe(200);
+        expect(nextPage.body.incidents).toHaveLength(1);
+
+        expect(nextPage.body.incidents[0]).toMatchObject({
+          id: incidentAId,
+          status: "resolved",
+          endpoint: {
+            id: endpointAId
+          }
+        });
+
+        expect(nextPage.body.page).toEqual({
+          limit: 1,
+          hasMore: false,
+          nextCursor: null
+        });
+
+        const returnedIds = [
+          firstPage.body.incidents[0].id,
+          nextPage.body.incidents[0].id
+        ];
+
+        expect(returnedIds).toEqual([
+          incidentA2Id,
+          incidentAId
+        ]);
+
+        expect(returnedIds).not.toContain(incidentBId);
+      }
+    );
+
+    it(
+      "rejects invalid incident-list pagination parameters",
+      async () => {
+        const path = workspaceIncidentsPath(workspaceAId);
+
+        for (const query of [
+          "?limit=0",
+          "?limit=101",
+          "?limit=abc",
+          "?cursor=invalid",
+          "?cursor=0"
+        ]) {
+          const response = await request(app)
+            .get(`${path}${query}`)
+            .set("Cookie", ownerACookie);
+
+          expect(response.status).toBe(400);
+
+          expect(response.body).toEqual({
+            error: "invalid_incident_query"
+          });
+        }
+      }
+    );
+
+    // -------------------------------------------------------------------------
+    // Investigation API: authentication and workspace membership
     // -------------------------------------------------------------------------
 
     it(
@@ -1167,10 +1157,6 @@ describe(
         });
       }
     );
-
-    // -------------------------------------------------------------------------
-    // Workspace membership
-    // -------------------------------------------------------------------------
 
     it(
       "rejects an authenticated user who is not a workspace member",
@@ -1193,7 +1179,7 @@ describe(
     );
 
     // -------------------------------------------------------------------------
-    // Investigation contents and evidence
+    // Investigation API: evidence contents
     // -------------------------------------------------------------------------
 
     it(
@@ -1215,17 +1201,13 @@ describe(
 
         expect(investigation.incident).toMatchObject({
           id: incidentAId,
-
           endpointId: endpointAId,
-
           status: "resolved"
         });
 
         expect(investigation.endpoint).toMatchObject({
           id: endpointAId,
-
           name: "Investigation Workspace A Endpoint",
-
           enabled: true
         });
 
@@ -1248,9 +1230,7 @@ describe(
               Date.parse(item.checkedAt)
           );
 
-        expect(
-          healthCheckTimestamps
-        ).toEqual(
+        expect(healthCheckTimestamps).toEqual(
           [...healthCheckTimestamps].sort(
             (left, right) => left - right
           )
@@ -1261,13 +1241,10 @@ describe(
         ).toMatchObject({
           firstFailureResultId:
             investigation.healthChecks[0].id,
-
           confirmingFailureResultId:
             investigation.healthChecks[1].id,
-
           firstRecoveryResultId:
             investigation.healthChecks[2].id,
-
           confirmingRecoveryResultId:
             investigation.healthChecks[3].id
         });
@@ -1281,14 +1258,10 @@ describe(
           investigation.deploymentSources[0]
         ).toMatchObject({
           repositoryId: expect.any(String),
-
           repositoryFullName:
             "commitopsy-integration/investigation-service",
-
           environment: "production",
-
           provenanceVerified: true,
-
           retiredAt: null
         });
 
@@ -1306,16 +1279,14 @@ describe(
           "success"
         ]);
 
-        // Status history must also be chronological.
+        // Deployment status history must also be chronological.
         const deploymentTimestamps =
           investigation.deploymentStatuses.map(
             (item: { occurredAt: string }) =>
               Date.parse(item.occurredAt)
           );
 
-        expect(
-          deploymentTimestamps
-        ).toEqual(
+        expect(deploymentTimestamps).toEqual(
           [...deploymentTimestamps].sort(
             (left, right) => left - right
           )
@@ -1340,18 +1311,15 @@ describe(
           "commitopsy-integration/investigation-service"
         );
 
-        expect(
-          investigation.truncation
-        ).toEqual({
+        expect(investigation.truncation).toEqual({
           healthChecks: false,
-
           deploymentStatuses: false
         });
       }
     );
 
     // -------------------------------------------------------------------------
-    // Read-only behavior
+    // Investigation API: read-only behavior
     // -------------------------------------------------------------------------
 
     it(
@@ -1379,7 +1347,7 @@ describe(
     );
 
     // -------------------------------------------------------------------------
-    // Incident visibility and workspace isolation
+    // Investigation API: visibility and workspace isolation
     // -------------------------------------------------------------------------
 
     it(
@@ -1423,7 +1391,7 @@ describe(
     );
 
     // -------------------------------------------------------------------------
-    // Request validation
+    // Investigation API: request validation
     // -------------------------------------------------------------------------
 
     it(

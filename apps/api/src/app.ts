@@ -78,6 +78,9 @@ export function createApp(dependencies: AppDependencies) {
   const workspaceRepository =
     dependencies.workspaceEndpointRepository;
 
+  app.disable("x-powered-by");
+  app.use(helmet())
+
 
   // ---------------------------------------------------------------------------
 // Protected workspace incident investigation API
