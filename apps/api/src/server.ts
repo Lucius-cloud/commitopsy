@@ -14,6 +14,11 @@ import {
   DrizzleWorkspaceEndpointRepository
 } from "./db/workspace-endpoint-repository.js";
 
+
+import {
+  DrizzleIncidentInvestigationRepository
+} from "./db/incident-investigation-repository.js";
+
 import {
   DrizzleGithubAppConnectionStateRepository
 } from "./db/github-app-connection-state-repository.js";
@@ -68,6 +73,10 @@ async function main() {
 
   const healthCheckRepository =
     new DrizzleHealthCheckRepository(db);
+
+
+  const incidentInvestigationRepository =
+  new DrizzleIncidentInvestigationRepository(db);
 
   // ---------------------------------------------------------------------------
   // Initialize GitHub App integration when configured
@@ -143,6 +152,7 @@ async function main() {
   const app = createApp({
     githubWebhookSecret: config.GITHUB_WEBHOOK_SECRET,
     eventRepository,
+    incidentInvestigationRepository,
     auth,
     workspaceEndpointRepository,
     githubWebhookInstallationAuthorization: githubAppConfigured,

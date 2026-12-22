@@ -29,6 +29,7 @@ const incident: IncidentForCorrelation = {
 const mapping: DeploymentSourceForCorrelation = {
   id: 20,
   endpointId: 500,
+  installationRecordId: "installation-A",
   repositoryId: "987654321",
   repositoryFullName: "acme/commitopsy",
   environment: "production",
@@ -43,6 +44,7 @@ function makeStatus(
 ): DeploymentStatusForCorrelation {
   return {
     id: 1,
+    installationRecordId: "installation-A",
     repositoryId: "987654321",
     repositoryFullName: "acme/commitopsy",
     sourceEventId: "status-1",
@@ -67,6 +69,128 @@ function makeStatus(
 // -----------------------------------------------------------------------------
 
 describe("Deterministic incident correlation", () => {
+
+  // ---------------------------------------------------------------------------
+  // Installation provenance
+  // ---------------------------------------------------------------------------
+
+  it("does not use a legacy mapping without installation provenance", () => {
+    const legacyMapping: DeploymentSourceForCorrelation = {
+      ...mapping,
+      installationRecordId: null
+    };
+
+    const result = correlateIncident({
+      incident,
+      mappings: [legacyMapping],
+      deploymentStatuses: [
+        makeStatus()
+      ]
+    });
+
+    expect(result).toEqual({
+      outcome: "unmatched",
+      reason: "no_verified_deployment_mapping"
+    });
+  });
+
+  it("does not use a legacy deployment event without installation provenance", () => {
+    const result = correlateIncident({
+      incident,
+      mappings: [mapping],
+      deploymentStatuses: [
+        makeStatus({
+          installationRecordId: null
+        })
+      ]
+    });
+
+    expect(result).toEqual({
+      outcome: "unmatched",
+      reason: "no_successful_deployment_in_window"
+    });
+  });
+
+  it("does not associate an event from an installation unrelated to the mapping", () => {
+    const result = correlateIncident({
+      incident,
+      mappings: [mapping],
+      deploymentStatuses: [
+        makeStatus({
+          installationRecordId: "installation-B"
+        })
+      ]
+    });
+
+    expect(result).toEqual({
+      outcome: "unmatched",
+      reason: "no_successful_deployment_in_window"
+    });
+  });
+
+  it("does not combine failure and success statuses from different installations", () => {
+    const previousMapping: DeploymentSourceForCorrelation = {
+      ...mapping,
+      id: 20,
+      installationRecordId: "installation-A",
+      repositoryId: "987654321",
+      createdAt: new Date("2026-12-19T08:00:00.000Z"),
+      retiredAt: new Date("2026-12-19T11:47:00.000Z")
+    };
+
+    const currentMapping: DeploymentSourceForCorrelation = {
+      ...mapping,
+      id: 21,
+      installationRecordId: "installation-B",
+      repositoryId: "987654321",
+      createdAt: new Date("2026-12-19T11:47:00.000Z"),
+      retiredAt: null
+    };
+
+    const deploymentCreatedAt = new Date(
+      "2026-12-19T11:20:00.000Z"
+    );
+
+    const result = correlateIncident({
+      incident,
+      mappings: [
+        previousMapping,
+        currentMapping
+      ],
+      deploymentStatuses: [
+        makeStatus({
+          id: 1,
+          installationRecordId: "installation-A",
+          sourceEventId: "trusted-failure",
+          deploymentId: "shared-deployment",
+          deploymentState: "failure",
+          deploymentCreatedAt,
+          occurredAt: new Date(
+            "2026-12-19T11:40:00.000Z"
+          )
+        }),
+        makeStatus({
+          id: 2,
+          installationRecordId: "installation-B",
+          sourceEventId: "foreign-success",
+          deploymentId: "shared-deployment",
+          deploymentState: "success",
+          deploymentCreatedAt,
+          occurredAt: new Date(
+            "2026-12-19T11:45:00.000Z"
+          )
+        })
+      ]
+    });
+
+    // The success from installation B must not override the failure
+    // belonging to installation A.
+    expect(result).toEqual({
+      outcome: "unmatched",
+      reason: "no_active_mapping_at_deployment_time"
+    });
+  });
+
 
   // ---------------------------------------------------------------------------
   // Successful association
@@ -279,6 +403,7 @@ describe("Deterministic incident correlation", () => {
     const previousMapping: DeploymentSourceForCorrelation = {
       ...mapping,
       id: 20,
+      installationRecordId: "installation-old",
       repositoryId: "old-repository",
       repositoryFullName: "acme/old-service",
       createdAt: new Date(
@@ -292,6 +417,7 @@ describe("Deterministic incident correlation", () => {
     const currentMapping: DeploymentSourceForCorrelation = {
       ...mapping,
       id: 21,
+      installationRecordId: "installation-new",
       repositoryId: "new-repository",
       repositoryFullName: "acme/new-service",
       createdAt: new Date(
@@ -309,6 +435,7 @@ describe("Deterministic incident correlation", () => {
       deploymentStatuses: [
         makeStatus({
           repositoryId: "old-repository",
+          installationRecordId: "installation-old",
           repositoryFullName: "acme/old-service",
           deploymentId: "historical-deployment",
           sourceEventId: "historical-status",
