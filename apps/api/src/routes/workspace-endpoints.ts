@@ -53,6 +53,24 @@ const updateEndpointSchema = z
     "At least one field must be provided"
   );
 
+const configureDeploymentSourceSchema = z
+  .object({
+    installationId: z
+      .string()
+      .regex(/^[1-9]\d{0,29}$/),
+
+    repositoryId: z
+      .string()
+      .regex(/^[1-9]\d{0,29}$/),
+
+    environment: z
+      .string()
+      .trim()
+      .min(1)
+      .max(100)
+  })
+  .strict();
+
 // -----------------------------------------------------------------------------
 // Router dependencies
 // -----------------------------------------------------------------------------
@@ -184,6 +202,199 @@ export function createWorkspaceEndpointsRouter(
       next(error);
     }
   });
+
+  // ---------------------------------------------------------------------------
+  // GET /api/workspaces/:workspaceId/endpoints/:endpointId/deployment-sources
+  // All workspace members can view deployment-source history.
+  // ---------------------------------------------------------------------------
+
+  router.get(
+    "/:endpointId/deployment-sources",
+    async (req, res, next) => {
+      try {
+        const workspace = getAuthorizedWorkspace(req, res);
+
+        if (!workspace) {
+          return;
+        }
+
+        const endpointId = parseEndpointId(
+          req.params.endpointId,
+          res
+        );
+
+        if (endpointId === null) {
+          return;
+        }
+
+        const deploymentSources =
+          await dependencies.repository
+            .listDeploymentSourcesForWorkspace(
+              endpointId,
+              workspace.id
+            );
+
+        if (deploymentSources === null) {
+          res.status(404).json({
+            error: "endpoint_not_found"
+          });
+
+          return;
+        }
+
+        res.status(200).json({
+          deploymentSources
+        });
+      } catch (error) {
+        next(error);
+      }
+    }
+  );
+
+  // ---------------------------------------------------------------------------
+  // PUT /api/workspaces/:workspaceId/endpoints/:endpointId/deployment-source
+  // Owner and admin only.
+  //
+  // Configures or replaces the active GitHub deployment source.
+  // ---------------------------------------------------------------------------
+
+  router.put(
+    "/:endpointId/deployment-source",
+    requireWorkspaceRole("owner", "admin"),
+    async (req, res, next) => {
+      try {
+        const workspace = getAuthorizedWorkspace(req, res);
+
+        if (!workspace) {
+          return;
+        }
+
+        const endpointId = parseEndpointId(
+          req.params.endpointId,
+          res
+        );
+
+        if (endpointId === null) {
+          return;
+        }
+
+        const parsed =
+          configureDeploymentSourceSchema.safeParse(req.body);
+
+        if (!parsed.success) {
+          res.status(400).json({
+            error: "invalid_deployment_source_input"
+          });
+
+          return;
+        }
+
+        const result =
+          await dependencies.repository
+            .configureDeploymentSourceForWorkspace({
+              endpointId,
+              workspaceId: workspace.id,
+              installationId: parsed.data.installationId,
+              repositoryId: parsed.data.repositoryId,
+              environment: parsed.data.environment
+            });
+
+        switch (result.status) {
+          case "endpoint_not_found":
+            res.status(404).json({
+              error: "endpoint_not_found"
+            });
+            return;
+
+          case "installation_not_found":
+            res.status(404).json({
+              error: "github_installation_not_found"
+            });
+            return;
+
+          case "installation_not_active":
+            res.status(409).json({
+              error: "github_installation_not_active"
+            });
+            return;
+
+          case "repository_not_available":
+            res.status(422).json({
+              error: "github_repository_not_available"
+            });
+            return;
+
+          case "configured":
+            res.status(200).json({
+              deploymentSource: result.deploymentSource,
+              replaced: result.replaced
+            });
+            return;
+        }
+      } catch (error) {
+        next(error);
+      }
+    }
+  );
+
+  // ---------------------------------------------------------------------------
+  // DELETE /api/workspaces/:workspaceId/endpoints/:endpointId/deployment-source
+  // Owner and admin only.
+  //
+  // Retires the active mapping while preserving its history.
+  // ---------------------------------------------------------------------------
+
+  router.delete(
+    "/:endpointId/deployment-source",
+    requireWorkspaceRole("owner", "admin"),
+    async (req, res, next) => {
+      try {
+        const workspace = getAuthorizedWorkspace(req, res);
+
+        if (!workspace) {
+          return;
+        }
+
+        const endpointId = parseEndpointId(
+          req.params.endpointId,
+          res
+        );
+
+        if (endpointId === null) {
+          return;
+        }
+
+        const result =
+          await dependencies.repository
+            .retireDeploymentSourceForWorkspace(
+              endpointId,
+              workspace.id
+            );
+
+        switch (result.status) {
+          case "endpoint_not_found":
+            res.status(404).json({
+              error: "endpoint_not_found"
+            });
+            return;
+
+          case "deployment_source_not_found":
+            res.status(404).json({
+              error: "deployment_source_not_found"
+            });
+            return;
+
+          case "retired":
+            res.status(200).json({
+              deploymentSource: result.deploymentSource
+            });
+            return;
+        }
+      } catch (error) {
+        next(error);
+      }
+    }
+  );
 
   // ---------------------------------------------------------------------------
   // POST /api/workspaces/:workspaceId/endpoints

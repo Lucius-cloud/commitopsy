@@ -2,7 +2,14 @@
 import "dotenv/config";
 
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  vi
+} from "vitest";
 
 import express from "express";
 import request from "supertest";
@@ -11,17 +18,17 @@ import { betterAuth } from "better-auth";
 import { testUtils } from "better-auth/plugins";
 import { drizzleAdapter } from "@better-auth/drizzle-adapter";
 
-import { eq, inArray } from "drizzle-orm";
+import { inArray } from "drizzle-orm";
 
 import { db, pool } from "../../src/db/client.js";
-
-import * as schema from "../../src/db/schema.js";
 
 import {
   user,
   workspaces,
   workspaceMembers,
-  monitoredEndpoints
+  monitoredEndpoints,
+  githubAppInstallations,
+  githubAppRepositories
 } from "../../src/db/schema.js";
 
 import {
@@ -60,7 +67,12 @@ if (!databaseUrl) {
 }
 
 const parsedDatabaseUrl = new URL(databaseUrl);
-const localHosts = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+const localHosts = new Set([
+  "localhost",
+  "127.0.0.1",
+  "[::1]"
+]);
 
 if (
   !localHosts.has(parsedDatabaseUrl.hostname) ||
@@ -124,6 +136,7 @@ let databaseReady = false;
 const testUserIds: string[] = [];
 const testWorkspaceIds: string[] = [];
 const testEndpointIds: number[] = [];
+const testInstallationRecordIds: string[] = [];
 
 let ownerAId: string;
 let memberAId: string;
@@ -139,11 +152,36 @@ let ownerACookie: string;
 let memberACookie: string;
 let ownerBCookie: string;
 
+let githubIdCounter = 0;
+
+interface DeploymentSourceHttpFixture {
+  installationId: string;
+  repositoryId: string;
+  repositoryFullName: string;
+}
+
+let deploymentSourceFixtureA: DeploymentSourceHttpFixture;
+let deploymentSourceFixtureB: DeploymentSourceHttpFixture;
+
+/**
+ * Generates valid, unique numeric GitHub IDs for test fixtures.
+ */
+function nextGithubId(): string {
+  githubIdCounter += 1;
+
+  return (
+    BigInt(Date.now()) * 1000n +
+    BigInt(githubIdCounter)
+  ).toString();
+}
+
 function getCookieHeader(headers: Headers): string {
   const cookie = headers.get("cookie");
 
   if (!cookie) {
-    throw new Error("Better Auth test session did not produce a cookie");
+    throw new Error(
+      "Better Auth test session did not produce a cookie"
+    );
   }
 
   return cookie;
@@ -163,13 +201,142 @@ async function createTestUser(name: string): Promise<string> {
   return created.id;
 }
 
-async function createTestSession(userId: string): Promise<string> {
+async function createTestSession(
+  userId: string
+): Promise<string> {
   const result = await testHelpers.login({ userId });
 
   return getCookieHeader(result.headers);
 }
 
-function workspaceEndpointsPath(workspaceId: string): string {
+/**
+ * Creates a real synchronized GitHub App installation and repository
+ * catalogue entry for HTTP deployment-source tests.
+ *
+ * The fixture follows the same schema constraints as production records.
+ */
+async function createDeploymentSourceHttpFixture(
+  workspaceId: string,
+  label: string
+): Promise<DeploymentSourceHttpFixture> {
+  const now = new Date();
+
+  const installationId = nextGithubId();
+  const accountId = nextGithubId();
+
+  const accountLogin = `commitopsy-${label}-org`;
+
+  const [installation] = await db
+    .insert(githubAppInstallations)
+    .values({
+      workspaceId,
+
+      installationId,
+
+      accountId,
+
+      accountLogin,
+
+      accountType: "Organization",
+
+      repositorySelection: "selected",
+
+      permissions: {
+        contents: "read",
+        metadata: "read"
+      },
+
+      events: [
+        "deployment",
+        "deployment_status"
+      ],
+
+      status: "active",
+
+      githubCreatedAt: now,
+
+      repositorySyncGeneration: 1,
+
+      repositoriesSyncedAt: now,
+
+      updatedAt: now
+    })
+    .returning({
+      id: githubAppInstallations.id
+    });
+
+  if (!installation) {
+    throw new Error(
+      "Failed to create HTTP deployment-source installation"
+    );
+  }
+
+  testInstallationRecordIds.push(installation.id);
+
+  const repositoryId = nextGithubId();
+
+  const repositoryName = `${label}-service`;
+
+  const repositoryFullName =
+    `${accountLogin}/${repositoryName}`;
+
+  const [repository] = await db
+    .insert(githubAppRepositories)
+    .values({
+      installationRecordId: installation.id,
+
+      repositoryId,
+
+      name: repositoryName,
+
+      fullName: repositoryFullName,
+
+      ownerId: accountId,
+
+      ownerLogin: accountLogin,
+
+      visibility: "private",
+
+      isPrivate: true,
+
+      htmlUrl: `https://github.com/${repositoryFullName}`,
+
+      defaultBranch: "main",
+
+      archived: false,
+
+      disabled: false,
+
+      githubCreatedAt: now,
+
+      githubUpdatedAt: now,
+
+      lastSeenSyncGeneration: 1,
+
+      removedAt: null,
+
+      updatedAt: now
+    })
+    .returning({
+      id: githubAppRepositories.id
+    });
+
+  if (!repository) {
+    throw new Error(
+      "Failed to create HTTP deployment-source repository"
+    );
+  }
+
+  return {
+    installationId,
+    repositoryId,
+    repositoryFullName
+  };
+}
+
+function workspaceEndpointsPath(
+  workspaceId: string
+): string {
   return `/api/workspaces/${workspaceId}/endpoints`;
 }
 
@@ -183,18 +350,29 @@ describe("Workspace endpoint HTTP authorization integration", () => {
     await pool.query("SELECT 1 FROM workspaces LIMIT 0");
     await pool.query("SELECT 1 FROM workspace_members LIMIT 0");
     await pool.query("SELECT 1 FROM monitored_endpoints LIMIT 0");
+    await pool.query("SELECT 1 FROM github_app_installations LIMIT 0");
+    await pool.query("SELECT 1 FROM github_app_repositories LIMIT 0");
 
     databaseReady = true;
 
     const context = await testAuth.$context;
+
     testHelpers = context.test;
 
-    // Create three test users.
+    // -------------------------------------------------------------------------
+    // Create test users.
+    // -------------------------------------------------------------------------
+
     ownerAId = await createTestUser("Workspace A Owner");
+
     memberAId = await createTestUser("Workspace A Member");
+
     ownerBId = await createTestUser("Workspace B Owner");
 
+    // -------------------------------------------------------------------------
     // Create two independent workspaces.
+    // -------------------------------------------------------------------------
+
     const createdWorkspaces = await db
       .insert(workspaces)
       .values([
@@ -216,35 +394,47 @@ describe("Workspace endpoint HTTP authorization integration", () => {
     );
 
     const workspaceA = createdWorkspaces[0];
+
     const workspaceB = createdWorkspaces[1];
 
     if (!workspaceA || !workspaceB) {
-      throw new Error("Failed to create HTTP integration workspaces");
+      throw new Error(
+        "Failed to create HTTP integration workspaces"
+      );
     }
 
     workspaceAId = workspaceA.id;
+
     workspaceBId = workspaceB.id;
 
-    // Create memberships with different roles.
-    await db.insert(workspaceMembers).values([
-      {
-        workspaceId: workspaceAId,
-        userId: ownerAId,
-        role: "owner"
-      },
-      {
-        workspaceId: workspaceAId,
-        userId: memberAId,
-        role: "member"
-      },
-      {
-        workspaceId: workspaceBId,
-        userId: ownerBId,
-        role: "owner"
-      }
-    ]);
+    // -------------------------------------------------------------------------
+    // Create workspace memberships with different roles.
+    // -------------------------------------------------------------------------
 
-    // Create an endpoint in each workspace.
+    await db
+      .insert(workspaceMembers)
+      .values([
+        {
+          workspaceId: workspaceAId,
+          userId: ownerAId,
+          role: "owner"
+        },
+        {
+          workspaceId: workspaceAId,
+          userId: memberAId,
+          role: "member"
+        },
+        {
+          workspaceId: workspaceBId,
+          userId: ownerBId,
+          role: "owner"
+        }
+      ]);
+
+    // -------------------------------------------------------------------------
+    // Create one monitored endpoint in each workspace.
+    // -------------------------------------------------------------------------
+
     const createdEndpoints = await db
       .insert(monitoredEndpoints)
       .values([
@@ -270,21 +460,49 @@ describe("Workspace endpoint HTTP authorization integration", () => {
     );
 
     const endpointA = createdEndpoints[0];
+
     const endpointB = createdEndpoints[1];
 
     if (!endpointA || !endpointB) {
-      throw new Error("Failed to create HTTP integration endpoints");
+      throw new Error(
+        "Failed to create HTTP integration endpoints"
+      );
     }
 
     endpointAId = endpointA.id;
+
     endpointBId = endpointB.id;
 
-    // Create real Better Auth session cookies for each test user.
+    // -------------------------------------------------------------------------
+    // Create synchronized GitHub App repository fixtures.
+    // -------------------------------------------------------------------------
+
+    deploymentSourceFixtureA =
+      await createDeploymentSourceHttpFixture(
+        workspaceAId,
+        "workspace-a"
+      );
+
+    deploymentSourceFixtureB =
+      await createDeploymentSourceHttpFixture(
+        workspaceBId,
+        "workspace-b"
+      );
+
+    // -------------------------------------------------------------------------
+    // Create real Better Auth session cookies.
+    // -------------------------------------------------------------------------
+
     ownerACookie = await createTestSession(ownerAId);
+
     memberACookie = await createTestSession(memberAId);
+
     ownerBCookie = await createTestSession(ownerBId);
 
-    // Ensure the test-only auth session resolves against the same database.
+    // -------------------------------------------------------------------------
+    // Verify the test-only auth session against the database.
+    // -------------------------------------------------------------------------
+
     const verifiedSession = await testAuth.api.getSession({
       headers: new Headers({
         cookie: ownerACookie
@@ -297,11 +515,57 @@ describe("Workspace endpoint HTTP authorization integration", () => {
   afterAll(async () => {
     try {
       if (databaseReady) {
+        // ---------------------------------------------------------------------
+        // 1. Delete endpoints.
+        //
+        // Deployment-source history is removed through the endpoint's
+        // existing ON DELETE CASCADE relationship.
+        // ---------------------------------------------------------------------
+
         if (testEndpointIds.length > 0) {
           await db
             .delete(monitoredEndpoints)
-            .where(inArray(monitoredEndpoints.id, testEndpointIds));
+            .where(
+              inArray(
+                monitoredEndpoints.id,
+                testEndpointIds
+              )
+            );
         }
+
+        // ---------------------------------------------------------------------
+        // 2. Delete synchronized repository records.
+        //
+        // Repository records reference installations with ON DELETE RESTRICT.
+        // ---------------------------------------------------------------------
+
+        if (testInstallationRecordIds.length > 0) {
+          await db
+            .delete(githubAppRepositories)
+            .where(
+              inArray(
+                githubAppRepositories.installationRecordId,
+                testInstallationRecordIds
+              )
+            );
+
+          // -------------------------------------------------------------------
+          // 3. Delete GitHub App installations.
+          // -------------------------------------------------------------------
+
+          await db
+            .delete(githubAppInstallations)
+            .where(
+              inArray(
+                githubAppInstallations.id,
+                testInstallationRecordIds
+              )
+            );
+        }
+
+        // ---------------------------------------------------------------------
+        // 4. Delete workspace memberships and workspaces.
+        // ---------------------------------------------------------------------
 
         if (testWorkspaceIds.length > 0) {
           await db
@@ -315,8 +579,17 @@ describe("Workspace endpoint HTTP authorization integration", () => {
 
           await db
             .delete(workspaces)
-            .where(inArray(workspaces.id, testWorkspaceIds));
+            .where(
+              inArray(
+                workspaces.id,
+                testWorkspaceIds
+              )
+            );
         }
+
+        // ---------------------------------------------------------------------
+        // 5. Delete test users.
+        // ---------------------------------------------------------------------
 
         for (const userId of testUserIds) {
           await testHelpers.deleteUser(userId);
@@ -374,12 +647,15 @@ describe("Workspace endpoint HTTP authorization integration", () => {
     );
 
     expect(returnedIds).toContain(endpointAId);
+
     expect(returnedIds).not.toContain(endpointBId);
   });
 
   it("does not expose another workspace's endpoint by ID", async () => {
     const response = await request(app)
-      .get(`${workspaceEndpointsPath(workspaceAId)}/${endpointBId}`)
+      .get(
+        `${workspaceEndpointsPath(workspaceAId)}/${endpointBId}`
+      )
       .set("Cookie", ownerACookie);
 
     expect(response.status).toBe(404);
@@ -391,10 +667,13 @@ describe("Workspace endpoint HTTP authorization integration", () => {
 
   it("allows members to read endpoints", async () => {
     const response = await request(app)
-      .get(`${workspaceEndpointsPath(workspaceAId)}/${endpointAId}`)
+      .get(
+        `${workspaceEndpointsPath(workspaceAId)}/${endpointAId}`
+      )
       .set("Cookie", memberACookie);
 
     expect(response.status).toBe(200);
+
     expect(response.body.endpoint.id).toBe(endpointAId);
   });
 
@@ -524,6 +803,211 @@ describe("Workspace endpoint HTTP authorization integration", () => {
       });
 
     expect(response.status).toBe(404);
+  });
+
+  // ---------------------------------------------------------------------------
+  // Deployment-source configuration and history
+  // ---------------------------------------------------------------------------
+
+  it("allows owners to configure deployment sources while members can only read history", async () => {
+    const endpointPath =
+      `${workspaceEndpointsPath(workspaceAId)}/${endpointAId}`;
+
+    const historyPath =
+      `${endpointPath}/deployment-sources`;
+
+    const configurationPath =
+      `${endpointPath}/deployment-source`;
+
+    // Members can read an initially empty deployment-source history.
+    const initialHistory = await request(app)
+      .get(historyPath)
+      .set("Cookie", memberACookie);
+
+    expect(initialHistory.status).toBe(200);
+
+    expect(initialHistory.body.deploymentSources).toEqual([]);
+
+    const configuration = {
+      installationId: deploymentSourceFixtureA.installationId,
+      repositoryId: deploymentSourceFixtureA.repositoryId,
+      environment: "production"
+    };
+
+    // Owner configures the deployment source.
+    const firstConfiguration = await request(app)
+      .put(configurationPath)
+      .set("Cookie", ownerACookie)
+      .send(configuration);
+
+    expect(firstConfiguration.status).toBe(200);
+
+    expect(firstConfiguration.body).toMatchObject({
+      replaced: false,
+      deploymentSource: {
+        repositoryId: deploymentSourceFixtureA.repositoryId,
+        repositoryFullName:
+          deploymentSourceFixtureA.repositoryFullName,
+        environment: "production",
+        retiredAt: null
+      }
+    });
+
+    const mappingId =
+      firstConfiguration.body.deploymentSource.id;
+
+    // Repeating the same configuration must be idempotent.
+    const repeatedConfiguration = await request(app)
+      .put(configurationPath)
+      .set("Cookie", ownerACookie)
+      .send(configuration);
+
+    expect(repeatedConfiguration.status).toBe(200);
+
+    expect(repeatedConfiguration.body.replaced).toBe(false);
+
+    expect(
+      repeatedConfiguration.body.deploymentSource.id
+    ).toBe(mappingId);
+
+    // Workspace members can read the active mapping.
+    const activeHistory = await request(app)
+      .get(historyPath)
+      .set("Cookie", memberACookie);
+
+    expect(activeHistory.status).toBe(200);
+
+    expect(activeHistory.body.deploymentSources).toHaveLength(1);
+
+    expect(activeHistory.body.deploymentSources[0]).toMatchObject({
+      id: mappingId,
+      repositoryId: deploymentSourceFixtureA.repositoryId,
+      environment: "production",
+      retiredAt: null
+    });
+
+    // Members cannot replace or configure deployment sources.
+    const memberConfiguration = await request(app)
+      .put(configurationPath)
+      .set("Cookie", memberACookie)
+      .send(configuration);
+
+    expect(memberConfiguration.status).toBe(403);
+
+    // Members cannot retire deployment sources.
+    const memberRetirement = await request(app)
+      .delete(configurationPath)
+      .set("Cookie", memberACookie);
+
+    expect(memberRetirement.status).toBe(403);
+
+    // Owner retires the active mapping.
+    const retirement = await request(app)
+      .delete(configurationPath)
+      .set("Cookie", ownerACookie);
+
+    expect(retirement.status).toBe(200);
+
+    expect(
+      retirement.body.deploymentSource.id
+    ).toBe(mappingId);
+
+    expect(
+      retirement.body.deploymentSource.retiredAt
+    ).toEqual(expect.any(String));
+
+    // Retired history remains readable by workspace members.
+    const retiredHistory = await request(app)
+      .get(historyPath)
+      .set("Cookie", memberACookie);
+
+    expect(retiredHistory.status).toBe(200);
+
+    expect(retiredHistory.body.deploymentSources).toHaveLength(1);
+
+    expect(retiredHistory.body.deploymentSources[0]).toMatchObject({
+      id: mappingId,
+      repositoryId: deploymentSourceFixtureA.repositoryId
+    });
+
+    expect(
+      retiredHistory.body.deploymentSources[0].retiredAt
+    ).toEqual(expect.any(String));
+
+    // Repeated retirement must not create another transition.
+    const repeatedRetirement = await request(app)
+      .delete(configurationPath)
+      .set("Cookie", ownerACookie);
+
+    expect(repeatedRetirement.status).toBe(404);
+
+    expect(repeatedRetirement.body).toEqual({
+      error: "deployment_source_not_found"
+    });
+  });
+
+  // ---------------------------------------------------------------------------
+  // Deployment-source workspace isolation
+  // ---------------------------------------------------------------------------
+
+  it("rejects deployment-source configuration using another workspace's installation", async () => {
+    const configurationPath =
+      `${workspaceEndpointsPath(workspaceAId)}/${endpointAId}/deployment-source`;
+
+    const response = await request(app)
+      .put(configurationPath)
+      .set("Cookie", ownerACookie)
+      .send({
+        installationId: deploymentSourceFixtureB.installationId,
+        repositoryId: deploymentSourceFixtureB.repositoryId,
+        environment: "production"
+      });
+
+    expect(response.status).toBe(404);
+
+    expect(response.body).toEqual({
+      error: "github_installation_not_found"
+    });
+  });
+
+  it("does not allow a workspace owner to configure another workspace's endpoint", async () => {
+    const configurationPath =
+      `${workspaceEndpointsPath(workspaceAId)}/${endpointBId}/deployment-source`;
+
+    const response = await request(app)
+      .put(configurationPath)
+      .set("Cookie", ownerACookie)
+      .send({
+        installationId: deploymentSourceFixtureA.installationId,
+        repositoryId: deploymentSourceFixtureA.repositoryId,
+        environment: "production"
+      });
+
+    expect(response.status).toBe(404);
+
+    expect(response.body).toEqual({
+      error: "endpoint_not_found"
+    });
+  });
+
+  it("rejects repositories that are not in the synchronized workspace catalogue", async () => {
+    const configurationPath =
+      `${workspaceEndpointsPath(workspaceAId)}/${endpointAId}/deployment-source`;
+
+    const response = await request(app)
+      .put(configurationPath)
+      .set("Cookie", ownerACookie)
+      .send({
+        installationId: deploymentSourceFixtureA.installationId,
+        repositoryId: nextGithubId(),
+        environment: "production"
+      });
+
+    expect(response.status).toBe(422);
+
+    expect(response.body).toEqual({
+      error: "github_repository_not_available"
+    });
   });
 
   // ---------------------------------------------------------------------------

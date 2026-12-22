@@ -850,6 +850,18 @@ export const endpointDeploymentSources = pgTable(
         onDelete: "cascade"
       }),
 
+    // Verified GitHub App installation that supplied this repository.
+    //
+    // Nullable to preserve historical mappings created before
+    // installation provenance was recorded.
+    // New mappings must always populate this field.
+    installationRecordId: uuid("installation_record_id").references(
+      () => githubAppInstallations.id,
+      {
+        onDelete: "restrict"
+      }
+    ),
+
     repositoryId: text("repository_id").notNull(),
 
     repositoryFullName: text("repository_full_name").notNull(),
@@ -864,7 +876,7 @@ export const endpointDeploymentSources = pgTable(
       .defaultNow(),
 
     // NULL means this mapping is currently active.
-    // A timestamp means the mapping has been retired.
+    // A timestamp means this mapping has been retired.
     retiredAt: timestamp("retired_at", {
       withTimezone: true,
       mode: "date"
@@ -883,6 +895,14 @@ export const endpointDeploymentSources = pgTable(
     index("endpoint_deployment_sources_repo_env_idx").on(
       table.repositoryId,
       table.environment
+    ),
+
+    // Supports provenance-aware repository correlation.
+    index(
+      "endpoint_deployment_sources_installation_repo_idx"
+    ).on(
+      table.installationRecordId,
+      table.repositoryId
     ),
 
     // Supports mapping history lookup for an endpoint.

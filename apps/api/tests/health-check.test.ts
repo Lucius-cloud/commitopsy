@@ -1,4 +1,3 @@
-
 import { EventEmitter } from "node:events";
 import { lookup } from "node:dns/promises";
 import * as https from "node:https";
@@ -15,7 +14,6 @@ import {
   checkEndpointHealth,
   validateEndpointUrl
 } from "../src/health-check/check-endpoint.js";
-
 // -----------------------------------------------------------------------------
 // Module mocks
 // -----------------------------------------------------------------------------
@@ -45,7 +43,7 @@ function mockDnsAddresses(addresses: TestDnsAddress[]): void {
   mockedLookup.mockResolvedValue(addresses as never);
 }
 
-function mockHttpsStatus(statusCode: number): void {
+function mockHttpsResponse(statusCode?: number): void {
   mockedRequest.mockImplementation(((...args: unknown[]) => {
     const callback = args[1] as
       | ((response: unknown) => void)
@@ -58,11 +56,14 @@ function mockHttpsStatus(statusCode: number): void {
 
     request.end = vi.fn(() => {
       const response = new EventEmitter() as EventEmitter & {
-        statusCode: number;
+        statusCode?: number;
         destroy: () => void;
       };
 
-      response.statusCode = statusCode;
+      if (statusCode !== undefined) {
+        response.statusCode = statusCode;
+      }
+
       response.destroy = vi.fn();
 
       callback?.(response);
@@ -72,6 +73,10 @@ function mockHttpsStatus(statusCode: number): void {
 
     return request;
   }) as typeof https.request);
+}
+
+function mockHttpsStatus(statusCode: number): void {
+  mockHttpsResponse(statusCode);
 }
 
 function mockDnsFailure(error: Error): void {
@@ -101,7 +106,7 @@ function mockHttpsError(code: string): void {
 }
 
 // -----------------------------------------------------------------------------
-// Existing health-check execution tests
+// Health-check execution tests
 // -----------------------------------------------------------------------------
 
 describe("checkEndpointHealth", () => {
@@ -121,12 +126,15 @@ describe("checkEndpointHealth", () => {
     expect(result.outcome).toBe("unhealthy");
     expect(result.failureCode).toBe("invalid_url");
     expect(result.httpStatus).toBeNull();
+
     expect(mockedLookup).not.toHaveBeenCalled();
     expect(mockedRequest).not.toHaveBeenCalled();
   });
 
   it("rejects HTTP URLs because only HTTPS is allowed", async () => {
-    const result = await checkEndpointHealth("http://example.com");
+    const result = await checkEndpointHealth(
+      "http://example.com"
+    );
 
     expect(result.failureCode).toBe("invalid_url");
     expect(mockedLookup).not.toHaveBeenCalled();
@@ -177,6 +185,48 @@ describe("checkEndpointHealth", () => {
     expect(mockedRequest).not.toHaveBeenCalled();
   });
 
+  it("classifies empty DNS results as a resolution failure", async () => {
+    mockDnsAddresses([]);
+
+    const result = await checkEndpointHealth(
+      "https://example.com/health"
+    );
+
+    expect(result).toMatchObject({
+      outcome: "unhealthy",
+      httpStatus: null,
+      failureCode: "dns_resolution_failed"
+    });
+
+    expect(mockedRequest).not.toHaveBeenCalled();
+  });
+
+  it("classifies DNS timeouts without exposing resolver details", async () => {
+    vi.useFakeTimers();
+
+    try {
+      mockedLookup.mockReturnValue(
+        new Promise<never>(() => {}) as never
+      );
+
+      const pending = checkEndpointHealth(
+        "https://example.com/health"
+      );
+
+      await vi.advanceTimersByTimeAsync(3_000);
+
+      await expect(pending).resolves.toMatchObject({
+        outcome: "unhealthy",
+        httpStatus: null,
+        failureCode: "dns_timeout"
+      });
+
+      expect(mockedRequest).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("classifies a successful 2xx response as healthy", async () => {
     mockHttpsStatus(204);
 
@@ -224,8 +274,76 @@ describe("checkEndpointHealth", () => {
     expect(mockedRequest).toHaveBeenCalledTimes(1);
   });
 
+  it("classifies missing and out-of-range HTTP statuses as invalid responses", async () => {
+    const invalidStatuses = [
+      undefined,
+      99,
+      600,
+      200.5,
+      Number.NaN
+    ];
+
+    for (const statusCode of invalidStatuses) {
+      mockHttpsResponse(statusCode);
+
+      const result = await checkEndpointHealth(
+        "https://example.com/health"
+      );
+
+      expect(result).toMatchObject({
+        outcome: "unhealthy",
+        httpStatus: null,
+        failureCode: "invalid_response"
+      });
+    }
+  });
+
+  it("classifies HTTPS request timeouts and destroys the request", async () => {
+    vi.useFakeTimers();
+
+    try {
+      const destroy = vi.fn();
+
+      mockedRequest.mockImplementation((() => {
+        const request = new EventEmitter() as EventEmitter & {
+          end: () => void;
+          destroy: () => void;
+        };
+
+        request.end = vi.fn();
+        request.destroy = destroy;
+
+        return request;
+      }) as typeof https.request);
+
+      const pending = checkEndpointHealth(
+        "https://example.com/health"
+      );
+
+      // Allow DNS resolution and request creation to complete.
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(mockedRequest).toHaveBeenCalledTimes(1);
+
+      // Advance to the configured HTTPS request timeout.
+      await vi.advanceTimersByTimeAsync(5_000);
+
+      await expect(pending).resolves.toMatchObject({
+        outcome: "unhealthy",
+        httpStatus: null,
+        failureCode: "connection_timeout"
+      });
+
+      expect(destroy).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("pins the HTTPS connection to the validated DNS address", async () => {
-    await checkEndpointHealth("https://example.com/health");
+    await checkEndpointHealth(
+      "https://example.com/health"
+    );
 
     const options = mockedRequest.mock.calls[0]?.[0] as {
       lookup?: (
@@ -247,11 +365,17 @@ describe("checkEndpointHealth", () => {
       }
     );
 
-    expect(callbackArgs).toEqual([null, "8.8.8.8", 4]);
+    expect(callbackArgs).toEqual([
+      null,
+      "8.8.8.8",
+      4
+    ]);
   });
 
   it("returns a stable failure code when DNS resolution fails", async () => {
-    mockDnsFailure(new Error("simulated DNS failure"));
+    mockDnsFailure(
+      new Error("simulated DNS failure")
+    );
 
     const result = await checkEndpointHealth(
       "https://example.com/health"
@@ -300,12 +424,11 @@ describe("checkEndpointHealth", () => {
 });
 
 // -----------------------------------------------------------------------------
-// New endpoint registration URL validation tests
+// Endpoint registration URL validation tests
 // -----------------------------------------------------------------------------
 
 describe("validateEndpointUrl", () => {
   beforeEach(() => {
-    // Each validation test gets independent DNS and HTTPS mocks.
     vi.resetAllMocks();
 
     mockDnsAddresses([
@@ -343,7 +466,9 @@ describe("validateEndpointUrl", () => {
   });
 
   it("rejects malformed URLs without performing DNS or HTTP requests", async () => {
-    const result = await validateEndpointUrl("not-a-url");
+    const result = await validateEndpointUrl(
+      "not-a-url"
+    );
 
     expect(result).toEqual({
       valid: false,
@@ -422,7 +547,9 @@ describe("validateEndpointUrl", () => {
   });
 
   it("returns a stable failure when DNS resolution fails", async () => {
-    mockDnsFailure(new Error("simulated DNS failure"));
+    mockDnsFailure(
+      new Error("simulated DNS failure")
+    );
 
     const result = await validateEndpointUrl(
       "https://example.com/health"
@@ -434,5 +561,30 @@ describe("validateEndpointUrl", () => {
     });
 
     expect(mockedRequest).not.toHaveBeenCalled();
+  });
+
+  it("returns dns_timeout when URL validation exceeds the DNS timeout", async () => {
+    vi.useFakeTimers();
+
+    try {
+      mockedLookup.mockReturnValue(
+        new Promise<never>(() => {}) as never
+      );
+
+      const pending = validateEndpointUrl(
+        "https://example.com/health"
+      );
+
+      await vi.advanceTimersByTimeAsync(3_000);
+
+      await expect(pending).resolves.toEqual({
+        valid: false,
+        failureCode: "dns_timeout"
+      });
+
+      expect(mockedRequest).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
