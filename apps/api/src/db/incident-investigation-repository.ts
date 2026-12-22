@@ -6,6 +6,7 @@ import {
   gte,
   inArray,
   isNull,
+  lt,
   lte,
   or,
   sql
@@ -108,7 +109,15 @@ function readDeploymentCreatedAt(
  * Truncation is explicitly reported to the caller.
  *
  * This repository never creates or updates database records.
- */
+ *
+
+*/
+export interface ListWorkspaceIncidentsInput {
+  workspaceId: string;
+  limit: number;
+  cursor?: number;
+}
+
 export class DrizzleIncidentInvestigationRepository {
   private readonly correlationRepository:
     DrizzleIncidentCorrelationRepository;
@@ -125,6 +134,142 @@ export class DrizzleIncidentInvestigationRepository {
    *
    * Returns null when the incident does not exist in that workspace.
    */
+     /**
+   * Lists incidents belonging to endpoints in the requested workspace.
+   *
+   * Pagination:
+   * - Newest incident IDs first.
+   * - Cursor is the last incident ID from the previous page.
+   * - Fetches one additional row to determine whether another page exists.
+   *
+   * Workspace ownership is enforced in the database query.
+   */
+  async listForWorkspace(
+    input: ListWorkspaceIncidentsInput
+  ) {
+    const {
+      workspaceId,
+      limit,
+      cursor
+    } = input;
+
+    if (
+      typeof workspaceId !== "string" ||
+      workspaceId.trim().length === 0
+    ) {
+      throw new TypeError(
+        "workspaceId must be a non-empty string"
+      );
+    }
+
+    if (
+      !Number.isSafeInteger(limit) ||
+      limit < 1 ||
+      limit > 100
+    ) {
+      throw new RangeError(
+        "limit must be an integer between 1 and 100"
+      );
+    }
+
+    if (
+      cursor !== undefined &&
+      (
+        !Number.isSafeInteger(cursor) ||
+        cursor <= 0
+      )
+    ) {
+      throw new RangeError(
+        "cursor must be a positive safe integer"
+      );
+    }
+
+    const conditions = [
+      eq(
+        monitoredEndpoints.workspaceId,
+        workspaceId
+      ),
+      ...(cursor === undefined
+        ? []
+        : [lt(incidents.id, cursor)])
+    ];
+
+    const rows = await this.db
+      .select({
+        id: incidents.id,
+        status: incidents.status,
+        endpointId: incidents.endpointId,
+
+        startedAt: incidents.startedAt,
+        detectedAt: incidents.detectedAt,
+        recoveredAt: incidents.recoveredAt,
+        resolvedAt: incidents.resolvedAt,
+
+        createdAt: incidents.createdAt,
+        updatedAt: incidents.updatedAt,
+
+        endpointName: monitoredEndpoints.name,
+        endpointUrl: monitoredEndpoints.url,
+        endpointEnabled: monitoredEndpoints.enabled
+      })
+      .from(incidents)
+      .innerJoin(
+        monitoredEndpoints,
+        eq(
+          incidents.endpointId,
+          monitoredEndpoints.id
+        )
+      )
+      .where(and(...conditions))
+      .orderBy(
+        desc(incidents.id)
+      )
+      .limit(limit + 1);
+
+    const hasMore = rows.length > limit;
+
+    const pageRows = rows.slice(0, limit);
+
+    const listedIncidents = pageRows.map(
+      ({
+        endpointId,
+        endpointName,
+        endpointUrl,
+        endpointEnabled,
+        ...incident
+      }) => ({
+        ...incident,
+
+        endpoint: {
+          id: endpointId,
+          name: endpointName,
+          url: endpointUrl,
+          enabled: endpointEnabled
+        }
+      })
+    );
+
+    const lastIncident =
+      listedIncidents[listedIncidents.length - 1];
+
+    return {
+      incidents: listedIncidents,
+
+      page: {
+        limit,
+
+        hasMore,
+
+        nextCursor:
+          hasMore && lastIncident
+            ? String(lastIncident.id)
+            : null
+      }
+    };
+  }
+
+
+
   async getForWorkspace(
     input: GetIncidentInvestigationInput
   ) {
