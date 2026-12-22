@@ -12,6 +12,12 @@ import type {
   NodePgDatabase
 } from "drizzle-orm/node-postgres";
 
+import {
+  isHealthCheckFailureCode,
+  type HealthCheckResult
+} from "../health-check/health-check-types.js";
+
+
 import * as schema from "./schema.js";
 
 import {
@@ -36,13 +42,9 @@ export interface DueMonitoredEndpoint {
   intervalSeconds: number;
 }
 
-export interface NewHealthCheckResult {
+export type NewHealthCheckResult = {
   endpointId: number;
-  outcome: HealthCheckOutcome;
-  httpStatus: number | null;
-  latencyMs: number;
-  failureCode: string | null;
-}
+} & HealthCheckResult;
 
 export type SavedHealthCheckResult =
   typeof healthCheckResults.$inferSelect;
@@ -64,6 +66,31 @@ export interface HealthCheckSchedulingRepository
   ): Promise<DueMonitoredEndpoint[]>;
 }
 
+
+
+
+function assertValidHealthCheckResult(
+  result: NewHealthCheckResult
+): void {
+  const candidate = result as unknown as {
+    outcome: unknown;
+    failureCode: unknown;
+  };
+
+  const validHealthyResult =
+    candidate.outcome === "healthy" &&
+    candidate.failureCode === null;
+
+  const validUnhealthyResult =
+    candidate.outcome === "unhealthy" &&
+    isHealthCheckFailureCode(candidate.failureCode);
+
+  if (!validHealthyResult && !validUnhealthyResult) {
+    throw new TypeError(
+      "Health-check outcome and failure code are inconsistent"
+    );
+  }
+}
 // -----------------------------------------------------------------------------
 // PostgreSQL implementation
 // -----------------------------------------------------------------------------
@@ -191,6 +218,7 @@ export class DrizzleHealthCheckRepository
   async saveResult(
     result: NewHealthCheckResult
   ): Promise<SavedHealthCheckResult> {
+    assertValidHealthCheckResult(result);
     return this.db.transaction(async (tx) => {
       // -----------------------------------------------------------------------
       // 1. Serialize processing for this endpoint.

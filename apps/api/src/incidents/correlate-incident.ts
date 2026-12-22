@@ -16,6 +16,12 @@ export interface IncidentForCorrelation {
 export interface DeploymentSourceForCorrelation {
   id: number;
   endpointId: number;
+
+  // Internal ID of the verified GitHub App installation.
+  // NULL is retained for historical mappings created before provenance
+  // tracking and must never qualify as verified deployment evidence.
+  installationRecordId: string | null;
+
   repositoryId: string;
   repositoryFullName: string;
   environment: string;
@@ -25,6 +31,11 @@ export interface DeploymentSourceForCorrelation {
 
 export interface DeploymentStatusForCorrelation {
   id: number;
+
+  // Internal ID of the installation that authorized event persistence.
+  // NULL identifies legacy or otherwise unverified event evidence.
+  installationRecordId: string | null;
+
   repositoryId: string;
   repositoryFullName: string;
   sourceEventId: string | null;
@@ -77,6 +88,7 @@ export type IncidentCorrelationResult =
       outcome: "unmatched";
       reason:
         | "no_deployment_mapping"
+        | "no_verified_deployment_mapping"
         | "no_active_mapping_at_deployment_time"
         | "no_successful_deployment_in_window";
     }
@@ -92,6 +104,7 @@ export type IncidentCorrelationResult =
 
 interface StatusGroup {
   repositoryId: string;
+  installationRecordId: string;
   deploymentId: string;
   statuses: DeploymentStatusForCorrelation[];
 }
@@ -126,11 +139,18 @@ function isMappingActiveAt(
   );
 }
 
+/**
+ * A deployment identity is installation-scoped.
+ *
+ * Status events from different GitHub App installations must never
+ * be combined into one deployment status history.
+ */
 function statusGroupKey(
   repositoryId: string,
+  installationRecordId: string,
   deploymentId: string
 ): string {
-  return `${repositoryId}:${deploymentId}`;
+  return `${repositoryId}:${installationRecordId}:${deploymentId}`;
 }
 
 /**
@@ -172,15 +192,20 @@ function uniqueSortedDeploymentIds(
  * Correlation rules:
  *
  * 1. The deployment source must belong to the incident endpoint.
- * 2. Repository identity is matched using the stable repository ID.
- * 3. Deployment environment must match the configured mapping.
- * 4. Only deployment statuses occurring at or before incident start
+ * 2. The mapping must contain verified installation provenance.
+ * 3. The event installation must match the mapping installation.
+ * 4. Repository identity is matched using the stable repository ID.
+ * 5. Deployment environment must match the configured mapping.
+ * 6. Only deployment statuses occurring at or before incident start
  *    are considered.
- * 5. The latest known status for a deployment must be success.
- * 6. The successful status timestamp must be inside the correlation window.
- * 7. The endpoint mapping must have been active when the deployment
+ * 7. The latest known status for a deployment must be success.
+ * 8. The successful status timestamp must be inside the correlation window.
+ * 9. The endpoint mapping must have been active when the deployment
  *    itself was created, not when the success notification arrived.
- * 8. Exactly one eligible deployment is required.
+ * 10. Exactly one eligible deployment is required.
+ *
+ * Legacy mappings and events without installation provenance are
+ * deliberately excluded from verified evidence.
  *
  * This establishes temporal association, not causation.
  */
@@ -252,7 +277,15 @@ export function correlateIncident(
       !Number.isSafeInteger(mapping.id) ||
       mapping.id <= 0 ||
       !mapping.repositoryId.trim() ||
+      !mapping.repositoryFullName.trim() ||
       !mapping.environment.trim() ||
+      (
+        mapping.installationRecordId !== null &&
+        (
+          typeof mapping.installationRecordId !== "string" ||
+          mapping.installationRecordId.trim().length === 0
+        )
+      ) ||
       !isValidDate(mapping.createdAt) ||
       (
         mapping.retiredAt !== null &&
@@ -270,25 +303,54 @@ export function correlateIncident(
     }
   }
 
+  // Legacy mappings are deliberately excluded.
+  const verifiedMappings = endpointMappings.filter(
+    (mapping) =>
+      mapping.installationRecordId !== null
+  );
+
+  if (verifiedMappings.length === 0) {
+    return {
+      outcome: "unmatched",
+      reason: "no_verified_deployment_mapping"
+    };
+  }
+
+  const verifiedInstallationIds = new Set(
+    verifiedMappings.map(
+      (mapping) => mapping.installationRecordId!
+    )
+  );
+
   const mappingKeys = new Set(
-    endpointMappings.map(
+    verifiedMappings.map(
       (mapping) =>
         `${mapping.repositoryId}:${mapping.environment}`
     )
   );
 
   const repositoryIds = new Set(
-    endpointMappings.map(
+    verifiedMappings.map(
       (mapping) => mapping.repositoryId
     )
   );
 
   // ---------------------------------------------------------------------------
-  // 3. Identify relevant deployment-status evidence
+  // 3. Identify relevant, installation-verified deployment-status evidence
   // ---------------------------------------------------------------------------
 
   const relevantStatuses = deploymentStatuses.filter(
     (status) => {
+      // Legacy events without verified provenance are never evidence.
+      if (
+        status.installationRecordId === null ||
+        !verifiedInstallationIds.has(
+          status.installationRecordId
+        )
+      ) {
+        return false;
+      }
+
       if (!repositoryIds.has(status.repositoryId)) {
         return false;
       }
@@ -314,6 +376,8 @@ export function correlateIncident(
    *
    * Missing deployment creation timestamps are also insufficient,
    * because mapping history must be evaluated at deployment creation.
+   *
+   * Installation provenance has already been checked above.
    */
   const incompleteEvidence = relevantStatuses.filter(
     (status) =>
@@ -376,16 +440,25 @@ export function correlateIncident(
   );
 
   // ---------------------------------------------------------------------------
-  // 6. Group status history by repository and deployment
+  // 6. Group status history by repository, installation and deployment
   // ---------------------------------------------------------------------------
 
   const groups = new Map<string, StatusGroup>();
 
   for (const status of statusesInWindow) {
+    const installationRecordId =
+      status.installationRecordId;
+
+    // Installation provenance was checked in step 3.
+    if (installationRecordId === null) {
+      continue;
+    }
+
     const deploymentId = status.deploymentId!;
 
     const key = statusGroupKey(
       status.repositoryId,
+      installationRecordId,
       deploymentId
     );
 
@@ -394,6 +467,7 @@ export function correlateIncident(
     if (!group) {
       group = {
         repositoryId: status.repositoryId,
+        installationRecordId,
         deploymentId,
         statuses: []
       };
@@ -498,8 +572,10 @@ export function correlateIncident(
     const deploymentCreatedAt =
       latestStatus.deploymentCreatedAt;
 
-    const activeMappings = endpointMappings.filter(
+    const activeMappings = verifiedMappings.filter(
       (mapping) =>
+        mapping.installationRecordId ===
+          group.installationRecordId &&
         mapping.repositoryId === group.repositoryId &&
         mapping.environment ===
           latestStatus.deploymentEnvironment &&
@@ -526,7 +602,7 @@ export function correlateIncident(
 
     // The selected latest status must retain its own immutable source identity.
     if (!latestStatus.sourceEventId) {
-       continue;
+      continue;
     }
 
     // -------------------------------------------------------------------------
@@ -560,7 +636,7 @@ export function correlateIncident(
 
   // ---------------------------------------------------------------------------
   // 8. Handle ambiguous evidence
-  // -----------------------------------------------------------------------------
+  // ---------------------------------------------------------------------------
 
   if (conflictingMetadataIds.size > 0) {
     return {

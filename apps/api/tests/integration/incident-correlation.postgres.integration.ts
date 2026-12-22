@@ -25,6 +25,7 @@ import * as schema from "../../src/db/schema.js";
 import {
   endpointDeploymentSources,
   githubEvents,
+  githubAppInstallations,
   healthCheckResults,
   incidents,
   monitoredEndpoints,
@@ -93,6 +94,8 @@ const createdWorkspaceIds: string[] = [];
 
 const createdEndpointIds: number[] = [];
 
+const createdInstallationIds: string[] = [];
+
 const createdRepositoryIds = new Set<string>();
 
 let databaseReady = false;
@@ -142,7 +145,14 @@ interface IncidentFixture {
   startedAt: Date;
 }
 
+interface TestInstallation {
+  recordId: string;
+  githubInstallationId: string;
+  workspaceId: string;
+}
+
 interface DeploymentStatusFixture {
+  installationRecordId: string | null;
   repositoryId: string;
   repositoryFullName: string;
   sourceEventId: string;
@@ -210,6 +220,84 @@ async function createEndpoint(
 }
 
 // -----------------------------------------------------------------------------
+// GitHub App installation fixtures
+// -----------------------------------------------------------------------------
+
+/**
+ * Creates a real active GitHub App installation record.
+ *
+ * Correlation fixtures use the internal database UUID as provenance.
+ * They never use the external GitHub installation ID as a substitute
+ * for the internal installation record ID.
+ */
+async function createInstallation(
+  workspaceId: string
+): Promise<TestInstallation> {
+  const now = new Date();
+
+  const githubInstallationId = newRepositoryId();
+
+  const [created] = await db
+    .insert(githubAppInstallations)
+    .values({
+      workspaceId,
+
+      installationId: githubInstallationId,
+
+      accountId: newRepositoryId(),
+
+      accountLogin: `commitopsy-${randomUUID().slice(0, 12)}`,
+
+      accountType: "Organization",
+
+      repositorySelection: "selected",
+
+      permissions: {
+        contents: "read",
+        metadata: "read"
+      },
+
+      events: [
+        "deployment",
+        "deployment_status"
+      ],
+
+      status: "active",
+
+      linkedByUserId: null,
+
+      suspendedAt: null,
+
+      removedAt: null,
+
+      githubCreatedAt: now,
+
+      repositorySyncGeneration: 1,
+
+      repositoriesSyncedAt: now,
+
+      updatedAt: now
+    })
+    .returning({
+      id: githubAppInstallations.id
+    });
+
+  if (!created) {
+    throw new Error(
+      "Failed to create incident correlation GitHub installation"
+    );
+  }
+
+  createdInstallationIds.push(created.id);
+
+  return {
+    recordId: created.id,
+    githubInstallationId,
+    workspaceId
+  };
+}
+
+// -----------------------------------------------------------------------------
 // Incident creation helpers
 // -----------------------------------------------------------------------------
 
@@ -217,15 +305,24 @@ async function saveObservation(
   endpointId: number,
   outcome: HealthCheckOutcome
 ) {
+  if (outcome === "healthy") {
+    return healthCheckRepository.saveResult({
+      endpointId,
+      outcome: "healthy",
+      httpStatus: 204,
+      latencyMs: 25,
+      failureCode: null
+    });
+  }
+
   return healthCheckRepository.saveResult({
     endpointId,
-    outcome,
-    httpStatus: outcome === "healthy" ? 204 : 503,
+    outcome: "unhealthy",
+    httpStatus: 503,
     latencyMs: 25,
-    failureCode: outcome === "healthy" ? null : "http_error"
+    failureCode: "http_error"
   });
 }
-
 /**
  * Creates a real incident through the health-check repository.
  *
@@ -272,6 +369,7 @@ async function createIncident(
 
 async function createDeploymentMapping(input: {
   endpointId: number;
+  installationRecordId: string | null;
   repositoryId: string;
   repositoryFullName: string;
   environment?: string;
@@ -282,20 +380,35 @@ async function createDeploymentMapping(input: {
     .insert(endpointDeploymentSources)
     .values({
       endpointId: input.endpointId,
+
+      installationRecordId: input.installationRecordId,
+
       repositoryId: input.repositoryId,
+
       repositoryFullName: input.repositoryFullName,
+
       environment: input.environment ?? "production",
+
       createdAt: input.createdAt,
+
       retiredAt: input.retiredAt ?? null
     })
     .returning({
       id: endpointDeploymentSources.id,
       endpointId: endpointDeploymentSources.endpointId,
+
+      installationRecordId:
+        endpointDeploymentSources.installationRecordId,
+
       repositoryId: endpointDeploymentSources.repositoryId,
+
       repositoryFullName:
         endpointDeploymentSources.repositoryFullName,
+
       environment: endpointDeploymentSources.environment,
+
       createdAt: endpointDeploymentSources.createdAt,
+
       retiredAt: endpointDeploymentSources.retiredAt
     });
 
@@ -318,8 +431,12 @@ async function createDeploymentMapping(input: {
  * The event summary deliberately stores deploymentCreatedAt separately
  * from occurredAt. This mirrors the normalized webhook representation.
  *
+ * The internal installation record ID is persisted explicitly so
+ * correlation tests exercise the same provenance contract as the
+ * authorized GitHub App ingestion path.
+ *
  * Direct insertion keeps these repository tests independent of HTTP
- * signature verification, which is already tested separately.
+ * signature verification, which is tested separately.
  */
 async function insertDeploymentStatus(
   input: DeploymentStatusFixture
@@ -339,6 +456,7 @@ async function insertDeploymentStatus(
         action,
         repository_id,
         repository_full_name,
+        installation_record_id,
         occurred_at,
         commit_sha,
         source_event_id,
@@ -359,7 +477,8 @@ async function insertDeploymentStatus(
         $7,
         $8,
         $9,
-        $10::jsonb
+        $10,
+        $11::jsonb
       )
       RETURNING id
     `,
@@ -367,6 +486,7 @@ async function insertDeploymentStatus(
       randomUUID(),
       input.repositoryId,
       input.repositoryFullName,
+      input.installationRecordId,
       input.occurredAt,
       input.commitSha ?? "a".repeat(40),
       input.sourceEventId,
@@ -394,7 +514,7 @@ async function insertDeploymentStatus(
 
 describe("Incident correlation PostgreSQL integration", () => {
   beforeAll(async () => {
-    // Verify that migration 0003 has created the required tables and columns.
+    // Verify required migrated tables and columns.
     await pool.query(
       "SELECT 1 FROM workspaces LIMIT 0"
     );
@@ -415,11 +535,16 @@ describe("Incident correlation PostgreSQL integration", () => {
       "SELECT 1 FROM endpoint_deployment_sources LIMIT 0"
     );
 
+    await pool.query(
+      "SELECT 1 FROM github_app_installations LIMIT 0"
+    );
+
     await pool.query(`
       SELECT
         delivery_id,
         event_name,
         repository_id,
+        installation_record_id,
         occurred_at,
         source_event_id,
         deployment_id,
@@ -439,74 +564,110 @@ describe("Incident correlation PostgreSQL integration", () => {
 
   afterAll(async () => {
     try {
-      if (
-        databaseReady &&
-        createdRepositoryIds.size > 0
-      ) {
-        await db
-          .delete(githubEvents)
-          .where(
-            inArray(
-              githubEvents.repositoryId,
-              [...createdRepositoryIds]
-            )
-          );
-      }
+      if (databaseReady) {
+        // ---------------------------------------------------------------------
+        // 1. Delete test GitHub events first.
+        //
+        // Events reference installation records through their
+        // installation_record_id foreign key.
+        // ---------------------------------------------------------------------
 
-      if (
-        databaseReady &&
-        createdEndpointIds.length > 0
-      ) {
-        // Delete incidents before their health-check evidence.
-        await db
-          .delete(incidents)
-          .where(
-            inArray(
-              incidents.endpointId,
-              createdEndpointIds
-            )
-          );
+        if (createdRepositoryIds.size > 0) {
+          await db
+            .delete(githubEvents)
+            .where(
+              inArray(
+                githubEvents.repositoryId,
+                [...createdRepositoryIds]
+              )
+            );
+        }
 
-        await db
-          .delete(healthCheckResults)
-          .where(
-            inArray(
-              healthCheckResults.endpointId,
-              createdEndpointIds
-            )
-          );
+        // ---------------------------------------------------------------------
+        // 2. Delete incidents before their health-check evidence.
+        // ---------------------------------------------------------------------
 
-        await db
-          .delete(endpointDeploymentSources)
-          .where(
-            inArray(
-              endpointDeploymentSources.endpointId,
-              createdEndpointIds
-            )
-          );
+        if (createdEndpointIds.length > 0) {
+          await db
+            .delete(incidents)
+            .where(
+              inArray(
+                incidents.endpointId,
+                createdEndpointIds
+              )
+            );
 
-        await db
-          .delete(monitoredEndpoints)
-          .where(
-            inArray(
-              monitoredEndpoints.id,
-              createdEndpointIds
-            )
-          );
-      }
+          await db
+            .delete(healthCheckResults)
+            .where(
+              inArray(
+                healthCheckResults.endpointId,
+                createdEndpointIds
+              )
+            );
 
-      if (
-        databaseReady &&
-        createdWorkspaceIds.length > 0
-      ) {
-        await db
-          .delete(workspaces)
-          .where(
-            inArray(
-              workspaces.id,
-              createdWorkspaceIds
-            )
-          );
+          // ---------------------------------------------------------------
+          // 3. Delete deployment-source mappings.
+          //
+          // Mappings reference both monitored endpoints and GitHub
+          // App installations. Remove them before either parent.
+          // ---------------------------------------------------------------
+
+          await db
+            .delete(endpointDeploymentSources)
+            .where(
+              inArray(
+                endpointDeploymentSources.endpointId,
+                createdEndpointIds
+              )
+            );
+
+          // ---------------------------------------------------------------
+          // 4. Delete monitored endpoints.
+          // ---------------------------------------------------------------
+
+          await db
+            .delete(monitoredEndpoints)
+            .where(
+              inArray(
+                monitoredEndpoints.id,
+                createdEndpointIds
+              )
+            );
+        }
+
+        // ---------------------------------------------------------------------
+        // 5. Delete GitHub App installations.
+        //
+        // Their event and deployment-source references have now been
+        // removed. The installation foreign keys remain restrictive.
+        // ---------------------------------------------------------------------
+
+        if (createdInstallationIds.length > 0) {
+          await db
+            .delete(githubAppInstallations)
+            .where(
+              inArray(
+                githubAppInstallations.id,
+                createdInstallationIds
+              )
+            );
+        }
+
+        // ---------------------------------------------------------------------
+        // 6. Delete workspaces last.
+        // ---------------------------------------------------------------------
+
+        if (createdWorkspaceIds.length > 0) {
+          await db
+            .delete(workspaces)
+            .where(
+              inArray(
+                workspaces.id,
+                createdWorkspaceIds
+              )
+            );
+        }
       }
     } finally {
       await pool.end();
@@ -524,6 +685,10 @@ describe("Incident correlation PostgreSQL integration", () => {
     );
 
     const incident = await createIncident(endpointId);
+
+    const installation = await createInstallation(
+      getPrimaryWorkspaceId()
+    );
 
     const repositoryId = newRepositoryId();
 
@@ -543,6 +708,7 @@ describe("Incident correlation PostgreSQL integration", () => {
 
     const mapping = await createDeploymentMapping({
       endpointId,
+      installationRecordId: installation.recordId,
       repositoryId,
       repositoryFullName: "acme/commitopsy",
       environment: "production",
@@ -558,6 +724,7 @@ describe("Incident correlation PostgreSQL integration", () => {
     // Deliberately insert the later success first.
     // The repository must evaluate source timestamps, not insertion order.
     await insertDeploymentStatus({
+      installationRecordId: installation.recordId,
       repositoryId,
       repositoryFullName: "acme/commitopsy",
       sourceEventId: successfulStatusSourceId,
@@ -569,6 +736,7 @@ describe("Incident correlation PostgreSQL integration", () => {
     });
 
     await insertDeploymentStatus({
+      installationRecordId: installation.recordId,
       repositoryId,
       repositoryFullName: "acme/commitopsy",
       sourceEventId: earlierStatusSourceId,
@@ -602,16 +770,24 @@ describe("Incident correlation PostgreSQL integration", () => {
   });
 
   // ---------------------------------------------------------------------------
-  // Historical mapping resolution
+  // Historical mapping resolution across installations
   // ---------------------------------------------------------------------------
 
-  it("uses the historical mapping active when the deployment was created even when success arrives after retirement", async () => {
+  it("uses the historical installation mapping active when the deployment was created even when success arrives after retirement", async () => {
     const endpointId = await createEndpoint(
       getPrimaryWorkspaceId(),
       "Historical deployment mapping test"
     );
 
     const incident = await createIncident(endpointId);
+
+    const oldInstallation = await createInstallation(
+      getPrimaryWorkspaceId()
+    );
+
+    const currentInstallation = await createInstallation(
+      getPrimaryWorkspaceId()
+    );
 
     const oldRepositoryId = newRepositoryId();
 
@@ -633,6 +809,7 @@ describe("Incident correlation PostgreSQL integration", () => {
 
     const oldMapping = await createDeploymentMapping({
       endpointId,
+      installationRecordId: oldInstallation.recordId,
       repositoryId: oldRepositoryId,
       repositoryFullName: "acme/old-service",
       environment: "production",
@@ -642,8 +819,9 @@ describe("Incident correlation PostgreSQL integration", () => {
       retiredAt: mappingRetiredAt
     });
 
-    await createDeploymentMapping({
+    const currentMapping = await createDeploymentMapping({
       endpointId,
+      installationRecordId: currentInstallation.recordId,
       repositoryId: currentRepositoryId,
       repositoryFullName: "acme/new-service",
       environment: "production",
@@ -651,9 +829,20 @@ describe("Incident correlation PostgreSQL integration", () => {
       retiredAt: null
     });
 
+    expect(oldMapping.installationRecordId).toBe(
+      oldInstallation.recordId
+    );
+
+    expect(currentMapping.installationRecordId).toBe(
+      currentInstallation.recordId
+    );
+
     const statusSourceId = newGithubResourceId();
 
+    // The successful status belongs to the old installation.
+    // Its delivery arrives after the old mapping has been retired.
     await insertDeploymentStatus({
+      installationRecordId: oldInstallation.recordId,
       repositoryId: oldRepositoryId,
       repositoryFullName: "acme/old-service",
       sourceEventId: statusSourceId,
@@ -670,6 +859,8 @@ describe("Incident correlation PostgreSQL integration", () => {
         workspaceId: getPrimaryWorkspaceId()
       });
 
+    // The deployment was created while the old installation mapping
+    // was active, so the historical mapping remains authoritative.
     expect(result).toMatchObject({
       outcome: "associated",
       deployment: {
@@ -697,21 +888,25 @@ describe("Incident correlation PostgreSQL integration", () => {
 
     const incident = await createIncident(endpointId);
 
-    const repositoryId = newRepositoryId();
-
-    const mappingCreatedAt = new Date(
-      incident.startedAt.getTime() - 20 * 60 * 1000
+    const installation = await createInstallation(
+      getPrimaryWorkspaceId()
     );
+
+    const repositoryId = newRepositoryId();
 
     await createDeploymentMapping({
       endpointId,
+      installationRecordId: installation.recordId,
       repositoryId,
       repositoryFullName: "acme/incomplete-service",
       environment: "production",
-      createdAt: mappingCreatedAt
+      createdAt: new Date(
+        incident.startedAt.getTime() - 20 * 60 * 1000
+      )
     });
 
     const statusEventId = await insertDeploymentStatus({
+      installationRecordId: installation.recordId,
       repositoryId,
       repositoryFullName: "acme/incomplete-service",
       sourceEventId: newGithubResourceId(),
@@ -749,12 +944,17 @@ describe("Incident correlation PostgreSQL integration", () => {
 
     const incident = await createIncident(endpointId);
 
+    const installation = await createInstallation(
+      getPrimaryWorkspaceId()
+    );
+
     const mappedRepositoryId = newRepositoryId();
 
     const unrelatedRepositoryId = newRepositoryId();
 
     await createDeploymentMapping({
       endpointId,
+      installationRecordId: installation.recordId,
       repositoryId: mappedRepositoryId,
       repositoryFullName: "acme/monitored-service",
       environment: "production",
@@ -766,6 +966,7 @@ describe("Incident correlation PostgreSQL integration", () => {
     // This successful deployment belongs to another repository.
     // It must not be associated with the monitored endpoint.
     await insertDeploymentStatus({
+      installationRecordId: installation.recordId,
       repositoryId: unrelatedRepositoryId,
       repositoryFullName: "acme/unrelated-service",
       sourceEventId: newGithubResourceId(),
@@ -778,6 +979,248 @@ describe("Incident correlation PostgreSQL integration", () => {
       deploymentCreatedAt: new Date(
         incident.startedAt.getTime() - 5 * 60 * 1000
       ).toISOString()
+    });
+
+    const result =
+      await correlationRepository.correlateForWorkspace({
+        incidentId: incident.id,
+        workspaceId: getPrimaryWorkspaceId()
+      });
+
+    expect(result).toEqual({
+      outcome: "unmatched",
+      reason: "no_successful_deployment_in_window"
+    });
+  });
+
+  // ---------------------------------------------------------------------------
+  // Legacy mapping provenance
+  // ---------------------------------------------------------------------------
+
+  it("does not associate deployment evidence through a legacy mapping without installation provenance", async () => {
+    const endpointId = await createEndpoint(
+      getPrimaryWorkspaceId(),
+      "Legacy mapping provenance test"
+    );
+
+    const incident = await createIncident(endpointId);
+
+    const repositoryId = newRepositoryId();
+
+    // This mapping represents a pre-0007 historical mapping.
+    // Its installation identity is deliberately unknown.
+    await createDeploymentMapping({
+      endpointId,
+      installationRecordId: null,
+      repositoryId,
+      repositoryFullName: "acme/legacy-service",
+      environment: "production",
+      createdAt: new Date(
+        incident.startedAt.getTime() - 20 * 60 * 1000
+      )
+    });
+
+    const result =
+      await correlationRepository.correlateForWorkspace({
+        incidentId: incident.id,
+        workspaceId: getPrimaryWorkspaceId()
+      });
+
+    expect(result).toEqual({
+      outcome: "unmatched",
+      reason: "no_verified_deployment_mapping"
+    });
+  });
+
+  // ---------------------------------------------------------------------------
+  // Legacy event provenance
+  // ---------------------------------------------------------------------------
+
+  it("does not associate a legacy deployment event without installation provenance", async () => {
+    const endpointId = await createEndpoint(
+      getPrimaryWorkspaceId(),
+      "Legacy event provenance test"
+    );
+
+    const incident = await createIncident(endpointId);
+
+    const installation = await createInstallation(
+      getPrimaryWorkspaceId()
+    );
+
+    const repositoryId = newRepositoryId();
+
+    await createDeploymentMapping({
+      endpointId,
+      installationRecordId: installation.recordId,
+      repositoryId,
+      repositoryFullName: "acme/verified-service",
+      environment: "production",
+      createdAt: new Date(
+        incident.startedAt.getTime() - 20 * 60 * 1000
+      )
+    });
+
+    // A legacy event has no verified installation provenance.
+    await insertDeploymentStatus({
+      installationRecordId: null,
+      repositoryId,
+      repositoryFullName: "acme/verified-service",
+      sourceEventId: newGithubResourceId(),
+      deploymentId: newGithubResourceId(),
+      environment: "production",
+      state: "success",
+      occurredAt: new Date(
+        incident.startedAt.getTime() - 60 * 1000
+      ),
+      deploymentCreatedAt: new Date(
+        incident.startedAt.getTime() - 5 * 60 * 1000
+      ).toISOString()
+    });
+
+    const result =
+      await correlationRepository.correlateForWorkspace({
+        incidentId: incident.id,
+        workspaceId: getPrimaryWorkspaceId()
+      });
+
+    expect(result).toEqual({
+      outcome: "unmatched",
+      reason: "no_successful_deployment_in_window"
+    });
+  });
+
+  // ---------------------------------------------------------------------------
+  // Cross-installation evidence rejection
+  // ---------------------------------------------------------------------------
+
+  it("does not use a deployment event from another installation even when repository ID matches", async () => {
+    const endpointId = await createEndpoint(
+      getPrimaryWorkspaceId(),
+      "Cross-installation deployment evidence test"
+    );
+
+    const incident = await createIncident(endpointId);
+
+    const trustedInstallation = await createInstallation(
+      getPrimaryWorkspaceId()
+    );
+
+    const foreignInstallation = await createInstallation(
+      getPrimaryWorkspaceId()
+    );
+
+    const repositoryId = newRepositoryId();
+
+    await createDeploymentMapping({
+      endpointId,
+      installationRecordId: trustedInstallation.recordId,
+      repositoryId,
+      repositoryFullName: "acme/shared-repository",
+      environment: "production",
+      createdAt: new Date(
+        incident.startedAt.getTime() - 20 * 60 * 1000
+      )
+    });
+
+    // Same repository ID, but this event was authorized by a different
+    // internal GitHub App installation.
+    await insertDeploymentStatus({
+      installationRecordId: foreignInstallation.recordId,
+      repositoryId,
+      repositoryFullName: "acme/shared-repository",
+      sourceEventId: newGithubResourceId(),
+      deploymentId: newGithubResourceId(),
+      environment: "production",
+      state: "success",
+      occurredAt: new Date(
+        incident.startedAt.getTime() - 60 * 1000
+      ),
+      deploymentCreatedAt: new Date(
+        incident.startedAt.getTime() - 5 * 60 * 1000
+      ).toISOString()
+    });
+
+    const result =
+      await correlationRepository.correlateForWorkspace({
+        incidentId: incident.id,
+        workspaceId: getPrimaryWorkspaceId()
+      });
+
+    expect(result).toEqual({
+      outcome: "unmatched",
+      reason: "no_successful_deployment_in_window"
+    });
+  });
+
+  // ---------------------------------------------------------------------------
+  // Mixed installation status history
+  // ---------------------------------------------------------------------------
+
+  it("does not allow a success from another installation to override a trusted installation failure", async () => {
+    const endpointId = await createEndpoint(
+      getPrimaryWorkspaceId(),
+      "Mixed installation deployment status test"
+    );
+
+    const incident = await createIncident(endpointId);
+
+    const trustedInstallation = await createInstallation(
+      getPrimaryWorkspaceId()
+    );
+
+    const foreignInstallation = await createInstallation(
+      getPrimaryWorkspaceId()
+    );
+
+    const repositoryId = newRepositoryId();
+
+    const deploymentId = newGithubResourceId();
+
+    const deploymentCreatedAt = new Date(
+      incident.startedAt.getTime() - 5 * 60 * 1000
+    );
+
+    await createDeploymentMapping({
+      endpointId,
+      installationRecordId: trustedInstallation.recordId,
+      repositoryId,
+      repositoryFullName: "acme/mixed-installation-service",
+      environment: "production",
+      createdAt: new Date(
+        incident.startedAt.getTime() - 20 * 60 * 1000
+      )
+    });
+
+    // A failure event from the mapped installation.
+    await insertDeploymentStatus({
+      installationRecordId: trustedInstallation.recordId,
+      repositoryId,
+      repositoryFullName: "acme/mixed-installation-service",
+      sourceEventId: newGithubResourceId(),
+      deploymentId,
+      environment: "production",
+      state: "failure",
+      occurredAt: new Date(
+        incident.startedAt.getTime() - 2 * 60 * 1000
+      ),
+      deploymentCreatedAt: deploymentCreatedAt.toISOString()
+    });
+
+    // A later success from a different installation must not override
+    // the trusted installation's failure status.
+    await insertDeploymentStatus({
+      installationRecordId: foreignInstallation.recordId,
+      repositoryId,
+      repositoryFullName: "acme/mixed-installation-service",
+      sourceEventId: newGithubResourceId(),
+      deploymentId,
+      environment: "production",
+      state: "success",
+      occurredAt: new Date(
+        incident.startedAt.getTime() - 60 * 1000
+      ),
+      deploymentCreatedAt: deploymentCreatedAt.toISOString()
     });
 
     const result =

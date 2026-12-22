@@ -1,0 +1,3 @@
+ALTER TABLE "endpoint_deployment_sources" ADD COLUMN "installation_record_id" uuid;--> statement-breakpoint
+ALTER TABLE "endpoint_deployment_sources" ADD CONSTRAINT "endpoint_deployment_sources_installation_record_id_github_app_installations_id_fk" FOREIGN KEY ("installation_record_id") REFERENCES "public"."github_app_installations"("id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
+CREATE INDEX "endpoint_deployment_sources_installation_repo_idx" ON "endpoint_deployment_sources" USING btree ("installation_record_id","repository_id");

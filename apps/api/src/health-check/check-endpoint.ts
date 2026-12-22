@@ -3,25 +3,15 @@ import { lookup } from "node:dns/promises";
 import * as https from "node:https";
 import { isIP } from "node:net";
 import ipaddr from "ipaddr.js";
+import type {
+  HealthCheckFailureCode,
+  HealthCheckResult
+} from "./health-check-types.js";
 
-export type HealthCheckFailureCode =
-  | "invalid_url"
-  | "blocked_address"
-  | "dns_timeout"
-  | "dns_resolution_failed"
-  | "connection_timeout"
-  | "tls_error"
-  | "connection_failed"
-  | "invalid_response"
-  | "redirect_not_followed"
-  | "http_error";
-
-export interface HealthCheckResult {
-  outcome: "healthy" | "unhealthy";
-  httpStatus: number | null;
-  latencyMs: number;
-  failureCode: HealthCheckFailureCode | null;
-}
+export type {
+  HealthCheckFailureCode,
+  HealthCheckResult
+};
 
 interface ResolvedAddress {
   address: string;
@@ -317,7 +307,12 @@ function executeHttpsRequest(
     const request = https.request(requestOptions, (response) => {
       const status = response.statusCode;
 
-      if (typeof status !== "number") {
+      if (
+        typeof status !== "number" ||
+        !Number.isInteger(status) ||
+        status < 100 ||
+        status > 599
+      ) {
         finish(unhealthy("invalid_response", startedAt));
       } else if (status >= 200 && status < 300) {
         finish({

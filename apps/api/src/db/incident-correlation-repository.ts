@@ -113,10 +113,19 @@ function readDeploymentCreatedAt(
  * - An incident belonging to another workspace is indistinguishable
  *   from a nonexistent incident.
  *
+ * Provenance:
+ * - Only mappings with installationRecordId are eligible.
+ * - Only events belonging to installations present in the endpoint's
+ *   verified mapping history are loaded.
+ * - The domain service independently checks installation identity
+ *   against the mapping active at deployment creation time.
+ * - Legacy mappings and events with NULL provenance cannot qualify.
+ *
  * Query bounds:
  * - Only the requested incident is loaded.
  * - Only its endpoint's mapping history is loaded.
- * - Only deployment statuses for mapped repositories are loaded.
+ * - Only deployment statuses for verified mapped repositories
+ *   and installations are loaded.
  * - Status timestamps are bounded by the configured correlation window.
  * - Missing source timestamps are retained as insufficient evidence.
  *
@@ -214,6 +223,10 @@ export class DrizzleIncidentCorrelationRepository {
       .select({
         id: endpointDeploymentSources.id,
         endpointId: endpointDeploymentSources.endpointId,
+
+        installationRecordId:
+          endpointDeploymentSources.installationRecordId,
+
         repositoryId: endpointDeploymentSources.repositoryId,
         repositoryFullName:
           endpointDeploymentSources.repositoryFullName,
@@ -234,7 +247,6 @@ export class DrizzleIncidentCorrelationRepository {
       );
 
     // No mapping means there can be no deployment association.
-    // Return the domain result without querying GitHub events.
     if (mappings.length === 0) {
       return correlateIncident({
         incident,
@@ -245,20 +257,52 @@ export class DrizzleIncidentCorrelationRepository {
     }
 
     // -------------------------------------------------------------------------
-    // 4. Prepare bounded deployment evidence lookup
+    // 4. Restrict evidence lookup to verified mapping provenance
     // -------------------------------------------------------------------------
+
+    const verifiedMappings = mappings.filter(
+      (mapping) =>
+        mapping.installationRecordId !== null
+    );
+
+    const installationRecordIds = [
+      ...new Set(
+        verifiedMappings.map(
+          (mapping) => mapping.installationRecordId!
+        )
+      )
+    ];
+
+    // A legacy-only mapping history cannot establish verified attribution.
+    // Do not query legacy events as potential deployment evidence.
+    if (installationRecordIds.length === 0) {
+      return correlateIncident({
+        incident,
+        mappings,
+        deploymentStatuses: [],
+        windowMs
+      });
+    }
 
     const repositoryIds = [
       ...new Set(
-        mappings.map((mapping) => mapping.repositoryId)
+        verifiedMappings.map(
+          (mapping) => mapping.repositoryId
+        )
       )
     ];
 
     const environments = [
       ...new Set(
-        mappings.map((mapping) => mapping.environment)
+        verifiedMappings.map(
+          (mapping) => mapping.environment
+        )
       )
     ];
+
+    // -------------------------------------------------------------------------
+    // 5. Prepare bounded deployment evidence lookup
+    // -------------------------------------------------------------------------
 
     const windowStart = new Date(
       incident.startedAt.getTime() - windowMs
@@ -290,12 +334,16 @@ export class DrizzleIncidentCorrelationRepository {
     );
 
     // -------------------------------------------------------------------------
-    // 5. Load relevant deployment-status events
+    // 6. Load installation-verified deployment-status events
     // -------------------------------------------------------------------------
 
     const deploymentStatusRows = await this.db
       .select({
         id: githubEvents.id,
+
+        installationRecordId:
+          githubEvents.installationRecordId,
+
         repositoryId: githubEvents.repositoryId,
         repositoryFullName: githubEvents.repositoryFullName,
         sourceEventId: githubEvents.sourceEventId,
@@ -320,6 +368,13 @@ export class DrizzleIncidentCorrelationRepository {
             repositoryIds
           ),
 
+          // Legacy events with NULL provenance are excluded.
+          // Events from unrelated installations are not loaded.
+          inArray(
+            githubEvents.installationRecordId,
+            installationRecordIds
+          ),
+
           environmentCondition,
 
           timestampCondition
@@ -331,7 +386,7 @@ export class DrizzleIncidentCorrelationRepository {
       );
 
     // -------------------------------------------------------------------------
-    // 6. Restore deployment creation timestamps from persisted summaries
+    // 7. Restore deployment creation timestamps from persisted summaries
     // -------------------------------------------------------------------------
 
     const deploymentStatuses = deploymentStatusRows.map(
@@ -343,7 +398,7 @@ export class DrizzleIncidentCorrelationRepository {
     );
 
     // -------------------------------------------------------------------------
-    // 7. Evaluate the evidence using the pure domain service
+    // 8. Evaluate the evidence using the pure domain service
     // -------------------------------------------------------------------------
 
     return correlateIncident({
