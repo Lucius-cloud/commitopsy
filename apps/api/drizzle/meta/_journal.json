@@ -50,6 +50,13 @@
       "when": 1797841154036,
       "tag": "0006_talented_korath",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797931674842,
+      "tag": "0007_cold_ben_urich",
+      "breakpoints": true
     }
   ]
 }

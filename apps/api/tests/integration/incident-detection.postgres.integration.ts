@@ -1,3 +1,4 @@
+
 import "dotenv/config";
 
 import { randomUUID } from "node:crypto";
@@ -126,12 +127,23 @@ async function saveObservation(
   endpointId: number,
   outcome: HealthCheckOutcome
 ) {
+  // Preserve the discriminated union required by the repository contract.
+  if (outcome === "healthy") {
+    return repository.saveResult({
+      endpointId,
+      outcome: "healthy",
+      httpStatus: 204,
+      latencyMs: 25,
+      failureCode: null
+    });
+  }
+
   return repository.saveResult({
     endpointId,
-    outcome,
-    httpStatus: outcome === "healthy" ? 204 : 503,
+    outcome: "unhealthy",
+    httpStatus: 503,
     latencyMs: 25,
-    failureCode: outcome === "healthy" ? null : "http_error"
+    failureCode: "http_error"
   });
 }
 
@@ -148,7 +160,10 @@ async function getHealthResults(endpointId: number) {
     .select()
     .from(healthCheckResults)
     .where(eq(healthCheckResults.endpointId, endpointId))
-    .orderBy(asc(healthCheckResults.checkedAt), asc(healthCheckResults.id));
+    .orderBy(
+      asc(healthCheckResults.checkedAt),
+      asc(healthCheckResults.id)
+    );
 }
 
 // -----------------------------------------------------------------------------
@@ -288,6 +303,43 @@ describe("Incident detection PostgreSQL integration", () => {
     });
   });
 
+  it("requires unhealthy observations to be consecutive", async () => {
+    const endpointId = await createEndpoint(
+      "Interrupted failure sequence test"
+    );
+
+    await saveObservation(endpointId, "unhealthy");
+
+    // A healthy observation must break the failure sequence.
+    await saveObservation(endpointId, "healthy");
+
+    const interruptedFailure = await saveObservation(
+      endpointId,
+      "unhealthy"
+    );
+
+    expect(
+      await getIncidents(endpointId)
+    ).toHaveLength(0);
+
+    // Only two new consecutive failures may open an incident.
+    const confirmingFailure = await saveObservation(
+      endpointId,
+      "unhealthy"
+    );
+
+    const rows = await getIncidents(endpointId);
+
+    expect(rows).toHaveLength(1);
+
+    expect(rows[0]).toMatchObject({
+      endpointId,
+      status: "open",
+      firstFailureResultId: interruptedFailure.id,
+      confirmingFailureResultId: confirmingFailure.id
+    });
+  });
+
   it("does not create duplicate incidents for repeated unhealthy observations", async () => {
     const endpointId = await createEndpoint(
       "Repeated failure test"
@@ -397,7 +449,6 @@ describe("Incident detection PostgreSQL integration", () => {
     });
   });
 
-
   it("rolls back the health observation when incident creation fails", async () => {
     const endpointId = await createEndpoint(
       "Incident transaction rollback test"
@@ -451,7 +502,6 @@ describe("Incident detection PostgreSQL integration", () => {
     }
   });
 
-
   it("creates a new incident when a previously resolved endpoint fails again", async () => {
     const endpointId = await createEndpoint(
       "Incident reopening test"
@@ -459,12 +509,10 @@ describe("Incident detection PostgreSQL integration", () => {
 
     // First incident.
     await saveObservation(endpointId, "unhealthy");
-
     await saveObservation(endpointId, "unhealthy");
 
     // Resolve first incident.
     await saveObservation(endpointId, "healthy");
-
     await saveObservation(endpointId, "healthy");
 
     const beforeNewFailure = await getIncidents(endpointId);
@@ -555,6 +603,89 @@ describe("Incident detection PostgreSQL integration", () => {
     );
   });
 
+  it("resolves exactly once under concurrent healthy observations", async () => {
+    const endpointId = await createEndpoint(
+      "Concurrent incident recovery test"
+    );
+
+    // Establish an open incident.
+    await saveObservation(endpointId, "unhealthy");
+    await saveObservation(endpointId, "unhealthy");
+
+    const beforeRecovery = await getIncidents(endpointId);
+
+    expect(beforeRecovery).toHaveLength(1);
+    expect(beforeRecovery[0]?.status).toBe("open");
+
+    // Simulate multiple concurrent healthy observations.
+    const observationCount = 10;
+
+    const observations = await Promise.all(
+      Array.from(
+        { length: observationCount },
+        () => saveObservation(endpointId, "healthy")
+      )
+    );
+
+    expect(observations).toHaveLength(observationCount);
+
+    const persistedResults = await getHealthResults(endpointId);
+
+    expect(persistedResults).toHaveLength(
+      observationCount + 2
+    );
+
+    const incidentRows = await getIncidents(endpointId);
+
+    // Concurrent recovery must not duplicate or reopen the incident.
+    expect(incidentRows).toHaveLength(1);
+
+    const incident = incidentRows[0];
+
+    expect(incident).toBeDefined();
+
+    if (!incident) {
+      throw new Error(
+        "Expected one incident after concurrent recovery"
+      );
+    }
+
+    expect(incident.status).toBe("resolved");
+
+    expect(incident.firstRecoveryResultId).not.toBeNull();
+    expect(incident.confirmingRecoveryResultId).not.toBeNull();
+
+    expect(incident.firstRecoveryResultId).not.toBe(
+      incident.confirmingRecoveryResultId
+    );
+
+    // Both recovery references must identify persisted healthy observations.
+    const recoveryResults = persistedResults.filter(
+      (result) =>
+        result.id === incident.firstRecoveryResultId ||
+        result.id === incident.confirmingRecoveryResultId
+    );
+
+    expect(recoveryResults).toHaveLength(2);
+
+    expect(
+      recoveryResults.every(
+        (result) =>
+          result.endpointId === endpointId &&
+          result.outcome === "healthy"
+      )
+    ).toBe(true);
+
+    expect(incident.recoveredAt).toBeInstanceOf(Date);
+    expect(incident.resolvedAt).toBeInstanceOf(Date);
+
+    expect(
+      incident.resolvedAt!.getTime()
+    ).toBeGreaterThanOrEqual(
+      incident.recoveredAt!.getTime()
+    );
+  });
+
   // ---------------------------------------------------------------------------
   // Endpoint evidence integrity
   // ---------------------------------------------------------------------------
@@ -605,5 +736,76 @@ describe("Incident detection PostgreSQL integration", () => {
     expect(
       await getIncidents(endpointB)
     ).toHaveLength(1);
+  });
+
+  it("rejects recovery evidence belonging to a different endpoint", async () => {
+    const endpointA = await createEndpoint(
+      "Recovery evidence ownership endpoint A"
+    );
+
+    const endpointB = await createEndpoint(
+      "Recovery evidence ownership endpoint B"
+    );
+
+    // Create an open incident belonging to endpoint A.
+    await saveObservation(endpointA, "unhealthy");
+    await saveObservation(endpointA, "unhealthy");
+
+    const endpointAIncidents = await getIncidents(endpointA);
+
+    expect(endpointAIncidents).toHaveLength(1);
+
+    const incident = endpointAIncidents[0];
+
+    if (!incident) {
+      throw new Error(
+        "Expected an open incident for endpoint A"
+      );
+    }
+
+    // Create valid healthy observations belonging to endpoint B.
+    const firstRecovery = await saveObservation(
+      endpointB,
+      "healthy"
+    );
+
+    const confirmingRecovery = await saveObservation(
+      endpointB,
+      "healthy"
+    );
+
+    // Attempt to resolve endpoint A's incident using endpoint B's evidence.
+    // PostgreSQL composite foreign keys must reject this update.
+    await expect(
+      db
+        .update(incidents)
+        .set({
+          status: "resolved",
+          firstRecoveryResultId: firstRecovery.id,
+          confirmingRecoveryResultId: confirmingRecovery.id,
+          recoveredAt: firstRecovery.checkedAt,
+          resolvedAt: confirmingRecovery.checkedAt,
+          updatedAt: confirmingRecovery.checkedAt
+        })
+        .where(eq(incidents.id, incident.id))
+    ).rejects.toThrow();
+
+    // The failed update must leave the original incident unchanged.
+    const afterAttempt = await getIncidents(endpointA);
+
+    expect(afterAttempt).toHaveLength(1);
+
+    expect(afterAttempt[0]).toMatchObject({
+      status: "open",
+      firstRecoveryResultId: null,
+      confirmingRecoveryResultId: null,
+      recoveredAt: null,
+      resolvedAt: null
+    });
+
+    // Endpoint B must not receive an incident from this operation.
+    expect(
+      await getIncidents(endpointB)
+    ).toHaveLength(0);
   });
 });

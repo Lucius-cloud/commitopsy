@@ -18,6 +18,14 @@ import type {
   DrizzleWorkspaceEndpointRepository
 } from "./db/workspace-endpoint-repository.js";
 
+import type {
+  DrizzleIncidentInvestigationRepository
+} from "./db/incident-investigation-repository.js";
+
+import {
+  createWorkspaceIncidentsRouter
+} from "./routes/workspace-incidents.js";
+
 import {
   createGithubWebhookRouter
 } from "./webhooks/github-router.js";
@@ -44,6 +52,8 @@ export interface AppDependencies {
 
   eventRepository: GithubEventRepository;
 
+  incidentInvestigationRepository?: DrizzleIncidentInvestigationRepository;
+
   workspaceEndpointRepository?: DrizzleWorkspaceEndpointRepository;
 
   githubWebhookInstallationAuthorization?: boolean;
@@ -67,6 +77,25 @@ export function createApp(dependencies: AppDependencies) {
 
   const workspaceRepository =
     dependencies.workspaceEndpointRepository;
+
+
+  // ---------------------------------------------------------------------------
+// Protected workspace incident investigation API
+// ---------------------------------------------------------------------------
+
+if (
+  authInstance &&
+  dependencies.incidentInvestigationRepository
+) {
+  app.use(
+    "/api/workspaces/:workspaceId/incidents",
+    createWorkspaceIncidentsRouter({
+      auth: authInstance,
+      repository:
+        dependencies.incidentInvestigationRepository
+    })
+  );
+}
 
   // ---------------------------------------------------------------------------
   // Startup dependency validation

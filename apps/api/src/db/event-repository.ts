@@ -142,7 +142,8 @@ export class DrizzleGithubEventRepository
     event: NewGithubEvent,
     githubInstallationId: string
   ): Promise<GithubAppEventPersistenceResult> {
-    return this.db.transaction(async (tx) => {
+    return this.db.transaction(
+      async (tx): Promise<GithubAppEventPersistenceResult> => {
       // -----------------------------------------------------------------------
       // 1. Resolve and lock the verified installation.
       //
@@ -202,6 +203,10 @@ export class DrizzleGithubEventRepository
             ),
             eq(
               githubAppRepositories.disabled,
+              false
+            ),
+            eq(
+              githubAppRepositories.archived,
               false
             ),
             isNull(

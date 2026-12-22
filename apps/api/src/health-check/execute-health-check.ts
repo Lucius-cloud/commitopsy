@@ -1,11 +1,15 @@
+
 import type {
   HealthCheckExecutionRepository
 } from "../db/health-check-repository.js";
 
 import {
-  checkEndpointHealth,
-  type HealthCheckResult
+  checkEndpointHealth
 } from "./check-endpoint.js";
+
+import type {
+  HealthCheckResult
+} from "./health-check-types.js";
 
 export type HealthCheckExecutionErrorCode =
   | "invalid_endpoint_id"
@@ -59,10 +63,22 @@ export async function executeHealthCheck(
   const observation = await dependencies.checkEndpoint(endpoint.url);
 
   // Persist both healthy and unhealthy observations.
+  // Narrow the discriminated union so the persistence contract
+  // always receives a consistent outcome and failure code.
   // Let database failures propagate rather than reporting false success.
+  if (observation.outcome === "healthy") {
+    return dependencies.repository.saveResult({
+      endpointId: endpoint.id,
+      outcome: "healthy",
+      httpStatus: observation.httpStatus,
+      latencyMs: observation.latencyMs,
+      failureCode: null
+    });
+  }
+
   return dependencies.repository.saveResult({
     endpointId: endpoint.id,
-    outcome: observation.outcome,
+    outcome: "unhealthy",
     httpStatus: observation.httpStatus,
     latencyMs: observation.latencyMs,
     failureCode: observation.failureCode

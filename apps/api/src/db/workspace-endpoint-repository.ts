@@ -1,19 +1,34 @@
+
 import {
   and,
   asc,
-  eq
+  eq,
+  isNull,
+  sql
 } from "drizzle-orm";
 
-import type { NodePgDatabase } from "drizzle-orm/node-postgres";
+import type {
+  NodePgDatabase
+} from "drizzle-orm/node-postgres";
 
 import * as schema from "./schema.js";
 
 import {
+  endpointDeploymentSources,
+  githubAppInstallations,
+  githubAppRepositories,
   monitoredEndpoints
 } from "./schema.js";
 
+// -----------------------------------------------------------------------------
+// Repository contracts
+// -----------------------------------------------------------------------------
+
 export type WorkspaceEndpoint =
   typeof monitoredEndpoints.$inferSelect;
+
+export type WorkspaceEndpointDeploymentSource =
+  typeof endpointDeploymentSources.$inferSelect;
 
 export interface NewWorkspaceEndpoint {
   workspaceId: string;
@@ -28,17 +43,66 @@ export interface WorkspaceEndpointChanges {
   enabled?: boolean;
 }
 
+export interface ConfigureDeploymentSourceInput {
+  endpointId: number;
+  workspaceId: string;
+  installationId: string;
+  repositoryId: string;
+  environment: string;
+}
+
+export type ConfigureDeploymentSourceResult =
+  | {
+      status: "endpoint_not_found";
+    }
+  | {
+      status: "installation_not_found";
+    }
+  | {
+      status: "installation_not_active";
+    }
+  | {
+      status: "repository_not_available";
+    }
+  | {
+      status: "configured";
+      deploymentSource: WorkspaceEndpointDeploymentSource;
+      replaced: boolean;
+    };
+
+export type RetireDeploymentSourceResult =
+  | {
+      status: "endpoint_not_found";
+    }
+  | {
+      status: "deployment_source_not_found";
+    }
+  | {
+      status: "retired";
+      deploymentSource: WorkspaceEndpointDeploymentSource;
+    };
+
 /**
  * Repository for user-facing monitored endpoint operations.
  *
  * Every operation requires a workspace ID.
  * The global health-check scheduler continues using
  * DrizzleHealthCheckRepository independently.
+ *
+ * Deployment-source operations:
+ * - Are restricted to endpoints belonging to the supplied workspace.
+ * - Validate GitHub repositories through that workspace's installation.
+ * - Preserve historical deployment-source mappings.
+ * - Serialize replacement and retirement using endpoint row locks.
  */
 export class DrizzleWorkspaceEndpointRepository {
   constructor(
     private readonly db: NodePgDatabase<typeof schema>
   ) {}
+
+  // ---------------------------------------------------------------------------
+  // Validation
+  // ---------------------------------------------------------------------------
 
   private validateEndpointId(endpointId: number): void {
     if (
@@ -50,6 +114,49 @@ export class DrizzleWorkspaceEndpointRepository {
       );
     }
   }
+
+  private validateDeploymentSourceInput(
+    input: ConfigureDeploymentSourceInput
+  ): void {
+    if (
+      typeof input.workspaceId !== "string" ||
+      input.workspaceId.trim().length === 0
+    ) {
+      throw new TypeError(
+        "workspaceId must be a non-empty string"
+      );
+    }
+
+    if (
+      !/^[1-9]\d{0,29}$/.test(input.installationId)
+    ) {
+      throw new TypeError(
+        "Invalid GitHub installation ID"
+      );
+    }
+
+    if (
+      !/^[1-9]\d{0,29}$/.test(input.repositoryId)
+    ) {
+      throw new TypeError(
+        "Invalid GitHub repository ID"
+      );
+    }
+
+    if (
+      typeof input.environment !== "string" ||
+      input.environment.trim().length < 1 ||
+      input.environment.trim().length > 100
+    ) {
+      throw new TypeError(
+        "Invalid deployment environment"
+      );
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Endpoint creation
+  // ---------------------------------------------------------------------------
 
   /**
    * Creates an enabled endpoint inside the specified workspace.
@@ -75,6 +182,10 @@ export class DrizzleWorkspaceEndpointRepository {
     return created;
   }
 
+  // ---------------------------------------------------------------------------
+  // Endpoint listing
+  // ---------------------------------------------------------------------------
+
   /**
    * Returns only endpoints owned by the specified workspace.
    */
@@ -89,6 +200,10 @@ export class DrizzleWorkspaceEndpointRepository {
       )
       .orderBy(asc(monitoredEndpoints.id));
   }
+
+  // ---------------------------------------------------------------------------
+  // Endpoint lookup
+  // ---------------------------------------------------------------------------
 
   /**
    * Looks up an endpoint using both its ID and workspace ID.
@@ -114,6 +229,10 @@ export class DrizzleWorkspaceEndpointRepository {
 
     return endpoint ?? null;
   }
+
+  // ---------------------------------------------------------------------------
+  // Endpoint updates
+  // ---------------------------------------------------------------------------
 
   /**
    * Updates an endpoint only if it belongs to the specified workspace.
@@ -148,6 +267,10 @@ export class DrizzleWorkspaceEndpointRepository {
     return updated ?? null;
   }
 
+  // ---------------------------------------------------------------------------
+  // Endpoint disabling
+  // ---------------------------------------------------------------------------
+
   /**
    * Disables an endpoint without deleting its health history.
    */
@@ -160,5 +283,466 @@ export class DrizzleWorkspaceEndpointRepository {
       workspaceId,
       { enabled: false }
     );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Deployment-source history
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Returns the complete deployment-source history for an endpoint.
+   *
+   * Returns null when the endpoint does not belong to the workspace.
+   *
+   * Retired mappings remain visible for historical investigations.
+   */
+  async listDeploymentSourcesForWorkspace(
+    endpointId: number,
+    workspaceId: string
+  ): Promise<WorkspaceEndpointDeploymentSource[] | null> {
+    const endpoint = await this.findByIdForWorkspace(
+      endpointId,
+      workspaceId
+    );
+
+    if (!endpoint) {
+      return null;
+    }
+
+    return this.db
+      .select()
+      .from(endpointDeploymentSources)
+      .where(
+        eq(
+          endpointDeploymentSources.endpointId,
+          endpointId
+        )
+      )
+      .orderBy(
+        asc(endpointDeploymentSources.createdAt),
+        asc(endpointDeploymentSources.id)
+      );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Configure or replace deployment source
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Configures the active GitHub deployment source for an endpoint.
+   *
+   * Installation and repository validation:
+   * - Installation must belong to the requested workspace.
+   * - Installation must be active.
+   * - Repository must belong to that installation.
+   * - Repository must not have been removed, archived or disabled.
+   *
+   * Replacement:
+   * - Locks the endpoint to serialize configuration changes.
+   * - Retires the existing active mapping.
+   * - Creates its replacement inside the same transaction.
+   * - Uses one database timestamp for both history boundaries.
+   *
+   * Repeating the same configuration is idempotent.
+   */
+  async configureDeploymentSourceForWorkspace(
+    input: ConfigureDeploymentSourceInput
+  ): Promise<ConfigureDeploymentSourceResult> {
+    this.validateEndpointId(input.endpointId);
+    this.validateDeploymentSourceInput(input);
+
+    const environment = input.environment.trim();
+
+    return this.db.transaction(async (tx) => {
+      // -----------------------------------------------------------------------
+      // 1. Lock and validate the endpoint.
+      // -----------------------------------------------------------------------
+
+      const [endpoint] = await tx
+        .select({
+          id: monitoredEndpoints.id
+        })
+        .from(monitoredEndpoints)
+        .where(
+          and(
+            eq(
+              monitoredEndpoints.id,
+              input.endpointId
+            ),
+            eq(
+              monitoredEndpoints.workspaceId,
+              input.workspaceId
+            )
+          )
+        )
+        .for("update")
+        .limit(1);
+
+      if (!endpoint) {
+        return {
+          status: "endpoint_not_found"
+        };
+      }
+
+      // -----------------------------------------------------------------------
+      // 2. Lock and validate the GitHub App installation.
+      // -----------------------------------------------------------------------
+
+      const [installation] = await tx
+        .select({
+          id: githubAppInstallations.id,
+          status: githubAppInstallations.status
+        })
+        .from(githubAppInstallations)
+        .where(
+          and(
+            eq(
+              githubAppInstallations.workspaceId,
+              input.workspaceId
+            ),
+            eq(
+              githubAppInstallations.installationId,
+              input.installationId
+            )
+          )
+        )
+        .for("share")
+        .limit(1);
+
+      if (!installation) {
+        return {
+          status: "installation_not_found"
+        };
+      }
+
+      if (installation.status !== "active") {
+        return {
+          status: "installation_not_active"
+        };
+      }
+
+      // -----------------------------------------------------------------------
+      // 3. Lock and validate the synchronized repository record.
+      // -----------------------------------------------------------------------
+
+      const [repository] = await tx
+        .select({
+          repositoryId: githubAppRepositories.repositoryId,
+          fullName: githubAppRepositories.fullName
+        })
+        .from(githubAppRepositories)
+        .where(
+          and(
+            eq(
+              githubAppRepositories.installationRecordId,
+              installation.id
+            ),
+            eq(
+              githubAppRepositories.repositoryId,
+              input.repositoryId
+            ),
+            isNull(
+              githubAppRepositories.removedAt
+            ),
+            eq(
+              githubAppRepositories.archived,
+              false
+            ),
+            eq(
+              githubAppRepositories.disabled,
+              false
+            )
+          )
+        )
+        .for("share")
+        .limit(1);
+
+      if (!repository) {
+        return {
+          status: "repository_not_available"
+        };
+      }
+
+      // -----------------------------------------------------------------------
+      // 4. Lock the existing active mapping, if present.
+      // -----------------------------------------------------------------------
+
+      const [activeMapping] = await tx
+        .select()
+        .from(endpointDeploymentSources)
+        .where(
+          and(
+            eq(
+              endpointDeploymentSources.endpointId,
+              input.endpointId
+            ),
+            isNull(
+              endpointDeploymentSources.retiredAt
+            )
+          )
+        )
+        .for("update")
+        .limit(1);
+
+      // -----------------------------------------------------------------------
+      // 5. Make identical configuration idempotent.
+      // -----------------------------------------------------------------------
+
+      if (
+        activeMapping &&
+            activeMapping.installationRecordId === installation.id &&
+            activeMapping.repositoryId === repository.repositoryId &&
+            activeMapping.environment === environment
+
+      ) {
+        return {
+          status: "configured",
+          deploymentSource: activeMapping,
+          replaced: false
+        };
+      }
+
+      // -----------------------------------------------------------------------
+      // 6. Obtain one correctly decoded database timestamp.
+      // -----------------------------------------------------------------------
+
+      const [transition] = await tx
+        .select({
+          timestamp: sql<Date>`clock_timestamp()`.mapWith(
+            endpointDeploymentSources.createdAt
+          )
+        })
+        .from(monitoredEndpoints)
+        .where(
+          and(
+            eq(
+              monitoredEndpoints.id,
+              input.endpointId
+            ),
+            eq(
+              monitoredEndpoints.workspaceId,
+              input.workspaceId
+            )
+          )
+        )
+        .limit(1);
+
+      if (!transition) {
+        throw new Error(
+          "Unable to obtain deployment-source transition timestamp"
+        );
+      }
+
+      const transitionTimestamp = transition.timestamp;
+
+      // -----------------------------------------------------------------------
+      // 7. Retire the previous mapping.
+      // -----------------------------------------------------------------------
+
+      if (activeMapping) {
+        const [retired] = await tx
+          .update(endpointDeploymentSources)
+          .set({
+            retiredAt: transitionTimestamp
+          })
+          .where(
+            and(
+              eq(
+                endpointDeploymentSources.id,
+                activeMapping.id
+              ),
+              isNull(
+                endpointDeploymentSources.retiredAt
+              )
+            )
+          )
+          .returning({
+            id: endpointDeploymentSources.id
+          });
+
+        if (!retired) {
+          throw new Error(
+            "Existing deployment source could not be retired"
+          );
+        }
+      }
+
+      // -----------------------------------------------------------------------
+      // 8. Create the new active mapping.
+      // -----------------------------------------------------------------------
+
+      const [created] = await tx
+        .insert(endpointDeploymentSources)
+        .values({
+          endpointId: input.endpointId,
+          installationRecordId: installation.id,
+          repositoryId: repository.repositoryId,
+          repositoryFullName: repository.fullName,
+          environment,
+          createdAt: transitionTimestamp,
+          retiredAt: null
+        })
+        .returning();
+
+      if (!created) {
+        throw new Error(
+          "Deployment source was not created"
+        );
+      }
+
+      return {
+        status: "configured",
+        deploymentSource: created,
+        replaced: activeMapping !== undefined
+      };
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Retire active deployment source
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Retires the active deployment source without deleting its history.
+   *
+   * Repeated retirement attempts return deployment_source_not_found.
+   */
+  async retireDeploymentSourceForWorkspace(
+    endpointId: number,
+    workspaceId: string
+  ): Promise<RetireDeploymentSourceResult> {
+    this.validateEndpointId(endpointId);
+
+    if (
+      typeof workspaceId !== "string" ||
+      workspaceId.trim().length === 0
+    ) {
+      throw new TypeError(
+        "workspaceId must be a non-empty string"
+      );
+    }
+
+    return this.db.transaction(async (tx) => {
+      // -----------------------------------------------------------------------
+      // 1. Lock and validate the endpoint.
+      // -----------------------------------------------------------------------
+
+      const [endpoint] = await tx
+        .select({
+          id: monitoredEndpoints.id
+        })
+        .from(monitoredEndpoints)
+        .where(
+          and(
+            eq(
+              monitoredEndpoints.id,
+              endpointId
+            ),
+            eq(
+              monitoredEndpoints.workspaceId,
+              workspaceId
+            )
+          )
+        )
+        .for("update")
+        .limit(1);
+
+      if (!endpoint) {
+        return {
+          status: "endpoint_not_found"
+        };
+      }
+
+      // -----------------------------------------------------------------------
+      // 2. Lock the active mapping.
+      // -----------------------------------------------------------------------
+
+      const [activeMapping] = await tx
+        .select()
+        .from(endpointDeploymentSources)
+        .where(
+          and(
+            eq(
+              endpointDeploymentSources.endpointId,
+              endpointId
+            ),
+            isNull(
+              endpointDeploymentSources.retiredAt
+            )
+          )
+        )
+        .for("update")
+        .limit(1);
+
+      if (!activeMapping) {
+        return {
+          status: "deployment_source_not_found"
+        };
+      }
+
+      // -----------------------------------------------------------------------
+      // 3. Obtain a correctly decoded database timestamp.
+      // -----------------------------------------------------------------------
+
+      const [transition] = await tx
+        .select({
+          timestamp: sql<Date>`clock_timestamp()`.mapWith(
+            endpointDeploymentSources.createdAt
+          )
+        })
+        .from(monitoredEndpoints)
+        .where(
+          and(
+            eq(
+              monitoredEndpoints.id,
+              endpointId
+            ),
+            eq(
+              monitoredEndpoints.workspaceId,
+              workspaceId
+            )
+          )
+        )
+        .limit(1);
+
+      if (!transition) {
+        throw new Error(
+          "Unable to obtain deployment-source retirement timestamp"
+        );
+      }
+
+      // -----------------------------------------------------------------------
+      // 4. Retire the mapping.
+      // -----------------------------------------------------------------------
+
+      const [retired] = await tx
+        .update(endpointDeploymentSources)
+        .set({
+          retiredAt: transition.timestamp
+        })
+        .where(
+          and(
+            eq(
+              endpointDeploymentSources.id,
+              activeMapping.id
+            ),
+            isNull(
+              endpointDeploymentSources.retiredAt
+            )
+          )
+        )
+        .returning();
+
+      if (!retired) {
+        throw new Error(
+          "Deployment source could not be retired"
+        );
+      }
+
+      return {
+        status: "retired",
+        deploymentSource: retired
+      };
+    });
   }
 }

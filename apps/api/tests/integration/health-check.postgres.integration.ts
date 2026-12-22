@@ -14,6 +14,10 @@ import {
   workspaces
 } from "../../src/db/schema.js";
 
+import type {
+  NewHealthCheckResult
+} from "../../src/db/health-check-repository.js";
+
 import { DrizzleHealthCheckRepository } from "../../src/db/health-check-repository.js";
 
 // -----------------------------------------------------------------------------
@@ -261,6 +265,40 @@ describe("Health-check PostgreSQL integration", () => {
     createdEndpointIds.push(endpoint.id);
 
     const endpointId = endpoint.id;
+
+    const invalidResults = [
+  {
+    endpointId,
+    outcome: "healthy",
+    httpStatus: 204,
+    latencyMs: 10,
+    failureCode: "http_error"
+  },
+  {
+    endpointId,
+    outcome: "unhealthy",
+    httpStatus: 503,
+    latencyMs: 10,
+    failureCode: null
+  },
+  {
+    endpointId,
+    outcome: "unhealthy",
+    httpStatus: null,
+    latencyMs: 10,
+    failureCode: "unknown_failure"
+  }
+] as const;
+
+for (const invalidResult of invalidResults) {
+  await expect(
+    repository.saveResult(
+      invalidResult as unknown as NewHealthCheckResult
+    )
+  ).rejects.toThrow(
+    "Health-check outcome and failure code are inconsistent"
+  );
+}
 
     const healthy = await repository.saveResult({
       endpointId,
