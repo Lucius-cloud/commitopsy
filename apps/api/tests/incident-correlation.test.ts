@@ -166,7 +166,7 @@ describe("Deterministic incident correlation", () => {
           deploymentState: "failure",
           deploymentCreatedAt,
           occurredAt: new Date(
-            "2026-12-19T11:40:00.000Z"
+            "2026-12-19T11:46:00.000Z"
           )
         }),
         makeStatus({
@@ -177,7 +177,7 @@ describe("Deterministic incident correlation", () => {
           deploymentState: "success",
           deploymentCreatedAt,
           occurredAt: new Date(
-            "2026-12-19T11:45:00.000Z"
+            "2026-12-19T11:46:30.000Z"
           )
         })
       ]
@@ -268,6 +268,44 @@ describe("Deterministic incident correlation", () => {
     });
   });
 
+  it("uses a 15-minute window by default", () => {
+    expect(DEFAULT_CORRELATION_WINDOW_MS).toBe(15 * 60 * 1000);
+  });
+
+  it.each([
+    ["1 ms before the window", -15 * 60 * 1000 - 1, false],
+    ["at the window start", -15 * 60 * 1000, true],
+    ["1 ms inside the window", -15 * 60 * 1000 + 1, true],
+    ["1 ms before the incident", -1, true],
+    ["at the incident", 0, true],
+    ["1 ms after the incident", 1, false]
+  ])(
+    "decides by the time a success occurred: %s",
+    (_label, offset, associated) => {
+      const occurredAt = new Date(incidentStart.getTime() + offset);
+
+      expect(
+        correlateIncident({
+          incident,
+          mappings: [mapping],
+          deploymentStatuses: [makeStatus({ occurredAt })]
+        })
+      ).toMatchObject(
+        associated
+          ? {
+              outcome: "associated",
+              correlationWindowMs: 900_000,
+              // The deployment itself may predate the window.
+              deployment: { successfulStatusAt: occurredAt }
+            }
+          : {
+              outcome: "unmatched",
+              reason: "no_successful_deployment_in_window"
+            }
+      );
+    }
+  );
+
   // ---------------------------------------------------------------------------
   // Deployment status ordering
   // ---------------------------------------------------------------------------
@@ -282,7 +320,7 @@ describe("Deterministic incident correlation", () => {
           sourceEventId: "status-success",
           deploymentState: "success",
           occurredAt: new Date(
-            "2026-12-19T11:40:00.000Z"
+            "2026-12-19T11:46:00.000Z"
           )
         }),
         makeStatus({
@@ -320,7 +358,7 @@ describe("Deterministic incident correlation", () => {
           sourceEventId: "earlier-failure",
           deploymentState: "failure",
           occurredAt: new Date(
-            "2026-12-19T11:40:00.000Z"
+            "2026-12-19T11:46:00.000Z"
           )
         })
       ]

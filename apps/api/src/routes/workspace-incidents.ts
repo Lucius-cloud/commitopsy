@@ -30,6 +30,22 @@ const incidentIdSchema = z
   .transform(Number)
   .refine(Number.isSafeInteger);
 
+const incidentListQuerySchema = z.object({
+  limit: z
+    .string()
+    .regex(/^[1-9]\d*$/)
+    .transform(Number)
+    .pipe(
+      z.number()
+        .int()
+        .min(1)
+        .max(100)
+    )
+    .optional(),
+
+  cursor: incidentIdSchema.optional()
+}).strict();
+
 // -----------------------------------------------------------------------------
 // Router dependencies
 // -----------------------------------------------------------------------------
@@ -93,6 +109,60 @@ export function createWorkspaceIncidentsRouter(
 
   // Every route requires verified workspace membership.
   router.use(requireWorkspaceMember);
+
+  // ---------------------------------------------------------------------------
+  // GET /api/workspaces/:workspaceId/incidents
+  //
+  // Lists incidents belonging to the authorized workspace.
+  //
+  // Optional query parameters:
+  // - limit: 1–100, defaults to 20.
+  // - cursor: positive incident ID from the previous page.
+  //
+  // All workspace members can read incidents.
+  // ---------------------------------------------------------------------------
+
+  router.get(
+    "/",
+    async (req, res, next) => {
+      try {
+        const workspace = getAuthorizedWorkspace(req, res);
+
+        if (!workspace) {
+          return;
+        }
+
+        const parsedQuery =
+          incidentListQuerySchema.safeParse(req.query);
+
+        if (!parsedQuery.success) {
+          res.status(400).json({
+            error: "invalid_incident_query"
+          });
+
+          return;
+        }
+
+        const {
+          limit = 20,
+          cursor
+        } = parsedQuery.data;
+
+        const result =
+          await dependencies.repository.listForWorkspace({
+            workspaceId: workspace.id,
+            limit,
+            ...(cursor === undefined
+              ? {}
+              : { cursor })
+          });
+
+        res.status(200).json(result);
+      } catch (error) {
+        next(error);
+      }
+    }
+  );
 
   // ---------------------------------------------------------------------------
   // GET /api/workspaces/:workspaceId/incidents/:incidentId/investigation

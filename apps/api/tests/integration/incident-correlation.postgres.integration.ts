@@ -769,6 +769,58 @@ describe("Incident correlation PostgreSQL integration", () => {
     });
   });
 
+  it.each([
+    ["1 ms before the window", -15 * 60 * 1000 - 1, false],
+    ["at the window start", -15 * 60 * 1000, true],
+    ["1 ms inside the window", -15 * 60 * 1000 + 1, true],
+    ["at the incident", 0, true],
+    ["1 ms after the incident", 1, false]
+  ])("loads a success that occurred %s", async (_label, offset, associated) => {
+    const endpointId = await createEndpoint(
+      getPrimaryWorkspaceId(),
+      "Correlation window boundary test"
+    );
+    const incident = await createIncident(endpointId);
+    const installation = await createInstallation(
+      getPrimaryWorkspaceId()
+    );
+    const repositoryId = newRepositoryId();
+
+    const at = (milliseconds: number) =>
+      new Date(incident.startedAt.getTime() + milliseconds);
+
+    await createDeploymentMapping({
+      endpointId,
+      installationRecordId: installation.recordId,
+      repositoryId,
+      repositoryFullName: "acme/commitopsy",
+      createdAt: at(-60 * 60 * 1000)
+    });
+
+    await insertDeploymentStatus({
+      installationRecordId: installation.recordId,
+      repositoryId,
+      repositoryFullName: "acme/commitopsy",
+      sourceEventId: newGithubResourceId(),
+      deploymentId: newGithubResourceId(),
+      environment: "production",
+      state: "success",
+      occurredAt: at(offset),
+      deploymentCreatedAt: at(-20 * 60 * 1000).toISOString()
+    });
+
+    expect(
+      await correlationRepository.correlateForWorkspace({
+        incidentId: incident.id,
+        workspaceId: getPrimaryWorkspaceId()
+      })
+    ).toMatchObject(
+      associated
+        ? { outcome: "associated", correlationWindowMs: 900_000 }
+        : { outcome: "unmatched" }
+    );
+  });
+
   // ---------------------------------------------------------------------------
   // Historical mapping resolution across installations
   // ---------------------------------------------------------------------------
