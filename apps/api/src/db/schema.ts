@@ -867,6 +867,11 @@ export const endpointDeploymentSources = pgTable(
     repositoryFullName: text("repository_full_name").notNull(),
 
     environment: text("environment").notNull(),
+    // Selected GitHub Actions workflow responsible for production deployment.
+// Nullable only for historical mappings created before workflow attribution.
+    productionWorkflowId: text("production_workflow_id"),
+
+    productionWorkflowPath: text("production_workflow_path"),
 
     createdAt: timestamp("created_at", {
       withTimezone: true,
@@ -926,6 +931,29 @@ export const endpointDeploymentSources = pgTable(
       "endpoint_deployment_sources_environment_check",
       sql`length(trim(${table.environment})) BETWEEN 1 AND 100`
     ),
+
+
+    check(
+  "endpoint_deployment_sources_workflow_selection_check",
+  sql`(
+    (
+      ${table.productionWorkflowId} IS NULL
+      AND ${table.productionWorkflowPath} IS NULL
+    )
+    OR (
+      ${table.productionWorkflowId} IS NOT NULL
+      AND ${table.productionWorkflowPath} IS NOT NULL
+      AND ${table.productionWorkflowId} ~ '^[1-9][0-9]{0,29}$'
+      AND length(trim(${table.productionWorkflowPath})) BETWEEN 1 AND 500
+    )
+    )`
+  ),
+
+
+
+
+
+
 
     check(
       "endpoint_deployment_sources_retirement_check",

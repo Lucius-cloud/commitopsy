@@ -84,6 +84,11 @@ const createdEndpointIds: number[] = [];
 const createdInstallationIds: string[] = [];
 const createdRepositoryRecordIds: string[] = [];
 
+const productionWorkflow = {
+  productionWorkflowId: "1001",
+  productionWorkflowPath: ".github/workflows/deploy.yml"
+};
+
 let githubIdSequence = 0;
 
 function nextGithubId(): string {
@@ -435,7 +440,8 @@ describe("Deployment-source PostgreSQL integration", () => {
       workspaceId,
       installationId: installation.githubInstallationId,
       repositoryId: githubRepository.repositoryId,
-      environment: " production "
+      environment: " production ",
+      ...productionWorkflow
     };
 
     const firstResult =
@@ -457,6 +463,7 @@ describe("Deployment-source PostgreSQL integration", () => {
       repositoryId: githubRepository.repositoryId,
       repositoryFullName: githubRepository.fullName,
       environment: "production",
+      ...productionWorkflow,
       retiredAt: null
     });
 
@@ -518,7 +525,8 @@ describe("Deployment-source PostgreSQL integration", () => {
         workspaceId,
         installationId: installation.githubInstallationId,
         repositoryId: firstRepository.repositoryId,
-        environment: "production"
+        environment: "production",
+        ...productionWorkflow
       });
 
     expect(firstResult.status).toBe("configured");
@@ -533,7 +541,8 @@ describe("Deployment-source PostgreSQL integration", () => {
         workspaceId,
         installationId: installation.githubInstallationId,
         repositoryId: secondRepository.repositoryId,
-        environment: "production"
+        environment: "production",
+        ...productionWorkflow
       });
 
     expect(replacementResult.status).toBe("configured");
@@ -594,6 +603,152 @@ describe("Deployment-source PostgreSQL integration", () => {
   });
 
   // ---------------------------------------------------------------------------
+  // Production workflow versioning
+  // ---------------------------------------------------------------------------
+
+  it("creates a new mapping version when only the workflow ID or path changes", async () => {
+    const workspaceId = await createWorkspace();
+
+    const endpointId = await createEndpoint(workspaceId);
+
+    const installation = await createInstallation(workspaceId);
+
+    const githubRepository = await createRepository(
+      installation.recordId
+    );
+
+    const base = {
+      endpointId,
+      workspaceId,
+      installationId: installation.githubInstallationId,
+      repositoryId: githubRepository.repositoryId,
+      environment: "production"
+    };
+
+    const versions = [
+      productionWorkflow,
+      { ...productionWorkflow, productionWorkflowId: "1002" },
+      {
+        productionWorkflowId: "1002",
+        productionWorkflowPath: ".github/workflows/release.yml"
+      }
+    ];
+
+    for (const [index, workflow] of versions.entries()) {
+      const result =
+        await repository.configureDeploymentSourceForWorkspace({
+          ...base,
+          ...workflow
+        });
+
+      expect(result).toMatchObject({
+        status: "configured",
+        replaced: index > 0
+      });
+    }
+
+    const history = await getDeploymentSources(endpointId);
+
+    expect(history).toHaveLength(3);
+
+    // Earlier versions keep the workflow they were created with.
+    expect(history).toMatchObject(versions);
+
+    expect(history[0]?.retiredAt).toEqual(history[1]?.createdAt);
+    expect(history[1]?.retiredAt).toEqual(history[2]?.createdAt);
+    expect(history[2]?.retiredAt).toBeNull();
+  });
+
+  it("preserves a legacy mapping without a workflow when it is replaced", async () => {
+    const workspaceId = await createWorkspace();
+
+    const endpointId = await createEndpoint(workspaceId);
+
+    const installation = await createInstallation(workspaceId);
+
+    const githubRepository = await createRepository(
+      installation.recordId
+    );
+
+    const [legacy] = await db
+      .insert(endpointDeploymentSources)
+      .values({
+        endpointId,
+        installationRecordId: installation.recordId,
+        repositoryId: githubRepository.repositoryId,
+        repositoryFullName: githubRepository.fullName,
+        environment: "production"
+      })
+      .returning();
+
+    expect(legacy).toMatchObject({
+      productionWorkflowId: null,
+      productionWorkflowPath: null
+    });
+
+    const result =
+      await repository.configureDeploymentSourceForWorkspace({
+        endpointId,
+        workspaceId,
+        installationId: installation.githubInstallationId,
+        repositoryId: githubRepository.repositoryId,
+        environment: "production",
+        ...productionWorkflow
+      });
+
+    expect(result).toMatchObject({
+      status: "configured",
+      replaced: true
+    });
+
+    const history = await getDeploymentSources(endpointId);
+
+    expect(history).toHaveLength(2);
+
+    expect(history[0]).toMatchObject({
+      id: legacy?.id,
+      productionWorkflowId: null,
+      productionWorkflowPath: null
+    });
+
+    expect(history[0]?.retiredAt).toEqual(history[1]?.createdAt);
+
+    expect(history[1]).toMatchObject({
+      ...productionWorkflow,
+      retiredAt: null
+    });
+  });
+
+  it("rejects invalid production workflow identities", async () => {
+    const input = {
+      endpointId: 1,
+      workspaceId: randomUUID(),
+      installationId: "1",
+      repositoryId: "1",
+      environment: "production",
+      ...productionWorkflow
+    };
+
+    for (const productionWorkflowId of ["", "0", "01", "abc", "1".repeat(31)]) {
+      await expect(
+        repository.configureDeploymentSourceForWorkspace({
+          ...input,
+          productionWorkflowId
+        })
+      ).rejects.toThrow("Invalid production workflow ID");
+    }
+
+    for (const productionWorkflowPath of ["", "   ", "a".repeat(501)]) {
+      await expect(
+        repository.configureDeploymentSourceForWorkspace({
+          ...input,
+          productionWorkflowPath
+        })
+      ).rejects.toThrow("Invalid production workflow path");
+    }
+  });
+
+  // ---------------------------------------------------------------------------
   // Retirement and history preservation
   // ---------------------------------------------------------------------------
 
@@ -614,7 +769,8 @@ describe("Deployment-source PostgreSQL integration", () => {
         workspaceId,
         installationId: installation.githubInstallationId,
         repositoryId: githubRepository.repositoryId,
-        environment: "production"
+        environment: "production",
+        ...productionWorkflow
       });
 
     expect(configured.status).toBe("configured");
@@ -711,7 +867,8 @@ describe("Deployment-source PostgreSQL integration", () => {
         workspaceId: workspaceAId,
         installationId: installationA.githubInstallationId,
         repositoryId: repositoryA.repositoryId,
-        environment: "production"
+        environment: "production",
+        ...productionWorkflow
       });
 
     expect(foreignEndpointResult.status).toBe(
@@ -725,7 +882,8 @@ describe("Deployment-source PostgreSQL integration", () => {
         workspaceId: workspaceAId,
         installationId: installationB.githubInstallationId,
         repositoryId: repositoryB.repositoryId,
-        environment: "production"
+        environment: "production",
+        ...productionWorkflow
       });
 
     expect(foreignInstallationResult.status).toBe(
@@ -776,7 +934,8 @@ describe("Deployment-source PostgreSQL integration", () => {
         installationId:
           suspendedInstallation.githubInstallationId,
         repositoryId: nextGithubId(),
-        environment: "production"
+        environment: "production",
+        ...productionWorkflow
       });
 
     expect(suspendedResult.status).toBe(
@@ -790,7 +949,8 @@ describe("Deployment-source PostgreSQL integration", () => {
         installationId:
           removedInstallation.githubInstallationId,
         repositoryId: nextGithubId(),
-        environment: "production"
+        environment: "production",
+        ...productionWorkflow
       });
 
     expect(removedResult.status).toBe(
@@ -841,7 +1001,8 @@ describe("Deployment-source PostgreSQL integration", () => {
           workspaceId,
           installationId: installation.githubInstallationId,
           repositoryId: githubRepository.repositoryId,
-          environment: "production"
+          environment: "production",
+          ...productionWorkflow
         });
 
       expect(result.status).toBe("repository_not_available");
@@ -877,7 +1038,8 @@ describe("Deployment-source PostgreSQL integration", () => {
         workspaceId,
         installationId: installation.githubInstallationId,
         repositoryId: repositoryA.repositoryId,
-        environment: "production"
+        environment: "production",
+        ...productionWorkflow
       }),
 
       repository.configureDeploymentSourceForWorkspace({
@@ -885,7 +1047,8 @@ describe("Deployment-source PostgreSQL integration", () => {
         workspaceId,
         installationId: installation.githubInstallationId,
         repositoryId: repositoryB.repositoryId,
-        environment: "production"
+        environment: "production",
+        ...productionWorkflow
       })
     ]);
 
