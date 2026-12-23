@@ -737,6 +737,33 @@ describe("Run attempts", () => {
 // Window overlap and state at the incident
 // -----------------------------------------------------------------------------
 
+describe("Default window", () => {
+  const MS = 1 / MINUTE;
+
+  // A run counts by when it was executing: from its start to its completion.
+  it.each([
+    ["completed 1 ms before the window", -20, -15 - MS, false],
+    ["completed at the window start", -20, -15, true],
+    ["completed 1 ms inside the window", -20, -15 + MS, true],
+    ["started 1 ms before the incident", -MS, 5, true],
+    ["started at the incident", 0, 5, true],
+    ["started 1 ms after the incident", MS, 5, false]
+  ])("handles a run that %s", (_label, start, end, included) => {
+    const result = correlateWorkflowEvidence({
+      incident,
+      mappings: [mapping()],
+      workflowRunEvents: [completed(start, end)],
+      deploymentEvents: [],
+      pushEvents: []
+    });
+
+    expect(result.correlationWindowMs).toBe(900_000);
+    expect(result.association).toEqual(
+      included ? observed() : noEligibleRun
+    );
+  });
+});
+
 describe("Window overlap", () => {
   it("includes a long run that was active at the incident", () => {
     expect(

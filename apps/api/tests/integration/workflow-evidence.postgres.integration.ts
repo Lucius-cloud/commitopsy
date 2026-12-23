@@ -652,6 +652,24 @@ describe("Workflow evidence PostgreSQL integration", () => {
     });
   });
 
+  it.each([
+    ["1 ms before the window", -15 - 1 / MINUTE, false],
+    ["at the window start", -15, true],
+    ["1 ms inside the window", -15 + 1 / MINUTE, true]
+  ])("applies the default window to a run completed %s", async (
+    _label,
+    end,
+    included
+  ) => {
+    const scenario = await createScenario();
+    await scenario.run(-20, end);
+
+    expect(await scenario.evidence()).toMatchObject({
+      correlationWindowMs: 900_000,
+      association: { outcome: included ? "run_observed" : "unmatched" }
+    });
+  });
+
   it("looks ahead no further than the longest possible run", async () => {
     const within = await createScenario();
     await within.run(-1, 35 * DAY - 1);
