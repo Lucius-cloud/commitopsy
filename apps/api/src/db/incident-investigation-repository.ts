@@ -31,6 +31,10 @@ import {
 } from "./incident-correlation-repository.js";
 
 import {
+  DrizzleWorkflowEvidenceRepository
+} from "./workflow-evidence-repository.js";
+
+import {
   DEFAULT_CORRELATION_WINDOW_MS
 } from "../incidents/correlate-incident.js";
 
@@ -104,6 +108,7 @@ function readDeploymentCreatedAt(
  * - Complete deployment-source mapping history.
  * - Installation-attributed deployment-status events.
  * - The existing deterministic deployment correlation result.
+ * - Production workflow evidence, evaluated separately from that result.
  *
  * Histories are bounded to protect the API from unbounded responses.
  * Truncation is explicitly reported to the caller.
@@ -122,11 +127,17 @@ export class DrizzleIncidentInvestigationRepository {
   private readonly correlationRepository:
     DrizzleIncidentCorrelationRepository;
 
+  private readonly workflowEvidenceRepository:
+    DrizzleWorkflowEvidenceRepository;
+
   constructor(
     private readonly db: NodePgDatabase<typeof schema>
   ) {
     this.correlationRepository =
       new DrizzleIncidentCorrelationRepository(db);
+
+    this.workflowEvidenceRepository =
+      new DrizzleWorkflowEvidenceRepository(db);
   }
 
   /**
@@ -500,6 +511,12 @@ export class DrizzleIncidentInvestigationRepository {
         environment:
           endpointDeploymentSources.environment,
 
+        productionWorkflowId:
+          endpointDeploymentSources.productionWorkflowId,
+
+        productionWorkflowPath:
+          endpointDeploymentSources.productionWorkflowPath,
+
         createdAt:
           endpointDeploymentSources.createdAt,
 
@@ -736,7 +753,24 @@ export class DrizzleIncidentInvestigationRepository {
     }
 
     // -------------------------------------------------------------------------
-    // 9. Return the assembled read-only investigation
+    // 9. Evaluate production workflow evidence
+    //
+    // This stays separate from the correlation above and never changes it.
+    // Each run's mappingId refers to an entry in deploymentSources.
+    // -------------------------------------------------------------------------
+
+    const workflowEvidence =
+      await this.workflowEvidenceRepository.getForWorkspace({
+        incidentId,
+        workspaceId
+      });
+
+    if (workflowEvidence === null) {
+      return null;
+    }
+
+    // -------------------------------------------------------------------------
+    // 10. Return the assembled read-only investigation
     // -------------------------------------------------------------------------
 
     return {
@@ -785,6 +819,8 @@ export class DrizzleIncidentInvestigationRepository {
       deploymentStatuses,
 
       correlation,
+
+      workflowEvidence,
 
       truncation: {
         healthChecks: healthChecksTruncated,
