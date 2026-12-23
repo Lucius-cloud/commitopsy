@@ -1,3 +1,4 @@
+
 import {
   createPrivateKey,
   createSign,
@@ -62,6 +63,24 @@ const repositoriesResponseSchema = z.object({
   repositories: z.array(repositorySchema)
 });
 
+const workflowSchema = z.object({
+  id: githubIdSchema,
+
+  name: z.string().trim().max(255).nullable().optional(),
+
+  path: z.string().trim().min(1).max(500),
+
+  state: z.string().trim().min(1).max(100),
+
+  html_url: z.string().url()
+}).passthrough();
+
+const workflowsResponseSchema = z.object({
+  total_count: z.number().int().nonnegative(),
+
+  workflows: z.array(workflowSchema)
+});
+
 // -----------------------------------------------------------------------------
 // Public contracts
 // -----------------------------------------------------------------------------
@@ -92,6 +111,14 @@ export interface GithubAppRepository {
   githubUpdatedAt: string;
 }
 
+export interface GithubAppWorkflow {
+  id: string;
+  name: string | null;
+  path: string;
+  state: string;
+  htmlUrl: string;
+}
+
 // -----------------------------------------------------------------------------
 // Safe errors
 // -----------------------------------------------------------------------------
@@ -102,7 +129,8 @@ export type GithubAppInstallationClientErrorCode =
   | "installation_token_response_invalid"
   | "github_api_request_failed"
   | "github_api_response_invalid"
-  | "repository_pagination_incomplete";
+  | "repository_pagination_incomplete"
+  | "workflow_pagination_incomplete";
 
 export class GithubAppInstallationClientError extends Error {
   constructor(
@@ -126,6 +154,9 @@ const GITHUB_PAGE_SIZE = 100;
 const MAX_REPOSITORY_PAGES = 100;
 
 const MAX_REPOSITORIES =
+  GITHUB_PAGE_SIZE * MAX_REPOSITORY_PAGES;
+
+const MAX_WORKFLOWS =
   GITHUB_PAGE_SIZE * MAX_REPOSITORY_PAGES;
 
 const REQUEST_TIMEOUT_MS = 10_000;
@@ -155,7 +186,9 @@ function validateGithubHtmlUrl(value: string): string {
 
   if (
     parsed.protocol !== "https:" ||
-    parsed.hostname !== "github.com"
+    parsed.hostname !== "github.com" ||
+    parsed.username.length > 0 ||
+    parsed.password.length > 0
   ) {
     throw new GithubAppInstallationClientError(
       "github_api_response_invalid"
@@ -176,6 +209,7 @@ function validateGithubHtmlUrl(value: string): string {
  * 1. Signs a short-lived App JWT using RS256.
  * 2. Exchanges the JWT for an installation access token.
  * 3. Retrieves every repository accessible to that installation.
+ * 4. Retrieves GitHub Actions workflows for an accessible repository.
  *
  * Neither the App JWT nor the installation access token is persisted.
  */
@@ -333,6 +367,180 @@ export class GithubAppInstallationClient {
 
     throw new GithubAppInstallationClientError(
       "repository_pagination_incomplete"
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Repository workflow discovery
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Retrieves every GitHub Actions workflow for a repository accessible
+   * to the supplied installation.
+   *
+   * The repository full name must come from the synchronized repository
+   * catalogue. Arbitrary URLs and API paths are never accepted.
+   *
+   * The method does not return partial results. It fails closed when:
+   * - The installation ID or repository identity is invalid.
+   * - GitHub returns malformed workflow data.
+   * - Pagination totals change between pages.
+   * - A page is unexpectedly empty before completion.
+   * - Duplicate workflow IDs appear.
+   * - The bounded pagination limit is exceeded.
+   */
+  async listRepositoryWorkflows(
+    installationId: string,
+    repositoryFullName: string
+  ): Promise<GithubAppWorkflow[]> {
+    if (
+      !/^[1-9]\d{0,29}$/.test(installationId) ||
+      typeof repositoryFullName !== "string" ||
+      repositoryFullName.length > 511
+    ) {
+      throw new GithubAppInstallationClientError(
+        "github_app_configuration_invalid"
+      );
+    }
+
+    const repositoryParts = repositoryFullName.split("/");
+
+    if (
+      repositoryParts.length !== 2 ||
+      repositoryParts.some(
+        (part) =>
+          !/^[A-Za-z0-9_.-]{1,255}$/.test(part) ||
+          part === "." ||
+          part === ".."
+      )
+    ) {
+      throw new GithubAppInstallationClientError(
+        "github_app_configuration_invalid"
+      );
+    }
+
+    const [owner, repository] = repositoryParts;
+
+    const jwt = this.createAppJwt();
+
+    const accessToken =
+      await this.createInstallationAccessToken(
+        installationId,
+        jwt
+      );
+
+    const workflows: GithubAppWorkflow[] = [];
+
+    const seenWorkflowIds = new Set<string>();
+
+    let expectedTotalCount: number | undefined;
+
+    for (
+      let pageNumber = 1;
+      pageNumber <= MAX_REPOSITORY_PAGES;
+      pageNumber += 1
+    ) {
+      const params = new URLSearchParams({
+        per_page: String(GITHUB_PAGE_SIZE),
+        page: String(pageNumber)
+      });
+
+      const payload = await this.getApiJson(
+        `/repos/${encodeURIComponent(owner!)}/${encodeURIComponent(repository!)}/actions/workflows?${params.toString()}`,
+        accessToken
+      );
+
+      const parsed =
+        workflowsResponseSchema.safeParse(payload);
+
+      if (!parsed.success) {
+        throw new GithubAppInstallationClientError(
+          "github_api_response_invalid"
+        );
+      }
+
+      // The expected total must remain stable across pagination.
+      if (expectedTotalCount === undefined) {
+        expectedTotalCount = parsed.data.total_count;
+
+        if (expectedTotalCount > MAX_WORKFLOWS) {
+          throw new GithubAppInstallationClientError(
+            "workflow_pagination_incomplete"
+          );
+        }
+      } else if (
+        parsed.data.total_count !== expectedTotalCount
+      ) {
+        throw new GithubAppInstallationClientError(
+          "workflow_pagination_incomplete"
+        );
+      }
+
+      for (const item of parsed.data.workflows) {
+        if (seenWorkflowIds.has(item.id)) {
+          throw new GithubAppInstallationClientError(
+            "github_api_response_invalid"
+          );
+        }
+
+        const normalizedPath = item.path.trim();
+
+        const pathSegments = normalizedPath.split("/");
+
+        if (
+          normalizedPath.startsWith("/") ||
+          normalizedPath.includes("\\") ||
+          pathSegments.some(
+            (segment) =>
+              segment.length === 0 ||
+              segment === "." ||
+              segment === ".."
+          )
+        ) {
+          throw new GithubAppInstallationClientError(
+            "github_api_response_invalid"
+          );
+        }
+
+        seenWorkflowIds.add(item.id);
+
+        workflows.push({
+          id: item.id,
+
+          name: item.name?.trim() || null,
+
+          path: normalizedPath,
+
+          state: item.state,
+
+          htmlUrl: validateGithubHtmlUrl(
+            item.html_url
+          )
+        });
+      }
+
+      if (workflows.length > expectedTotalCount) {
+        throw new GithubAppInstallationClientError(
+          "github_api_response_invalid"
+        );
+      }
+
+      // A complete and validated workflow snapshot.
+      if (workflows.length === expectedTotalCount) {
+        return workflows;
+      }
+
+      // GitHub indicated that more workflows exist,
+      // but returned no records for this page.
+      if (parsed.data.workflows.length === 0) {
+        throw new GithubAppInstallationClientError(
+          "workflow_pagination_incomplete"
+        );
+      }
+    }
+
+    throw new GithubAppInstallationClientError(
+      "workflow_pagination_incomplete"
     );
   }
 
