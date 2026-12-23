@@ -41,6 +41,32 @@ const endpointIdSchema = z
   .transform(Number)
   .refine(Number.isSafeInteger);
 
+
+const healthHistoryQuerySchema = z
+  .object({
+    limit: z
+      .string()
+      .regex(/^[1-9]\d*$/)
+      .transform(Number)
+      .pipe(
+        z.number()
+          .int()
+          .min(1)
+          .max(100)
+      )
+      .optional(),
+
+    cursor: z
+      .string()
+      .regex(/^[1-9]\d*$/)
+      .transform(Number)
+      .refine(Number.isSafeInteger)
+      .optional()
+  })
+  .strict();
+
+
+
 const updateEndpointSchema = z
   .object({
     name: z.string().trim().min(1).max(100).optional(),
@@ -165,6 +191,81 @@ export function createWorkspaceEndpointsRouter(
   // ---------------------------------------------------------------------------
 
   router.get("/:endpointId", async (req, res, next) => {
+
+      // ---------------------------------------------------------------------------
+  // GET /api/workspaces/:workspaceId/endpoints/:endpointId/health-history
+  //
+  // All workspace members can read health-check history.
+  //
+  // Query:
+  // - limit: defaults to 50, maximum 100.
+  // - cursor: ID of the last health check from the previous page.
+  // ---------------------------------------------------------------------------
+
+  router.get(
+    "/:endpointId/health-history",
+    async (req, res, next) => {
+      try {
+        const workspace = getAuthorizedWorkspace(req, res);
+
+        if (!workspace) {
+          return;
+        }
+
+        const endpointId = parseEndpointId(
+          req.params.endpointId,
+          res
+        );
+
+        if (endpointId === null) {
+          return;
+        }
+
+        const parsedQuery =
+          healthHistoryQuerySchema.safeParse(req.query);
+
+        if (!parsedQuery.success) {
+          res.status(400).json({
+            error: "invalid_health_history_query"
+          });
+
+          return;
+        }
+
+        const {
+          limit = 50,
+          cursor
+        } = parsedQuery.data;
+
+        const result =
+          await dependencies.repository
+            .listHealthHistoryForWorkspace({
+              endpointId,
+              workspaceId: workspace.id,
+              limit,
+              ...(cursor === undefined
+                ? {}
+                : { cursor })
+            });
+
+        if (!result) {
+          res.status(404).json({
+            error: "endpoint_not_found"
+          });
+
+          return;
+        }
+
+        res.status(200).json(result);
+      } catch (error) {
+        next(error);
+      }
+    }
+  );
+
+
+
+
     try {
       const workspace = getAuthorizedWorkspace(req, res);
 
