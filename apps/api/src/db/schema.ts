@@ -171,6 +171,35 @@ export const githubEvents = pgTable(
       )
       .where(sql`${table.eventName} = 'deployment_status'`),
 
+    // The next three support workflow evidence lookup. Their expressions
+    // must match the filters in workflow-evidence-repository.ts.
+
+    // Finds runs of a configured workflow by event occurrence time.
+    index("github_events_workflow_run_lookup_idx")
+      .on(
+        table.repositoryId,
+        sql`(${table.summary} ->> 'workflowId')`,
+        table.occurredAt
+      )
+      .where(sql`${table.eventName} = 'workflow_run'`),
+
+    // Finds deployments that name the workflow run that created them.
+    index("github_events_deployment_run_link_idx")
+      .on(
+        table.repositoryId,
+        sql`(${table.summary} ->> 'workflowRunId')`
+      )
+      .where(
+        sql`${table.eventName} IN ('deployment', 'deployment_status')`
+      ),
+
+    // Finds pushes and deployments of an exact commit.
+    index("github_events_commit_lookup_idx")
+      .on(table.repositoryId, table.commitSha)
+      .where(
+        sql`${table.eventName} IN ('push', 'deployment', 'deployment_status')`
+      ),
+
     check(
       "github_events_event_name_check",
       sql`${table.eventName} IN (

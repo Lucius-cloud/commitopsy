@@ -18,9 +18,11 @@ import { testUtils } from "better-auth/plugins";
 import { drizzleAdapter } from "@better-auth/drizzle-adapter";
 
 import {
+  and,
   asc,
   eq,
-  inArray
+  inArray,
+  sql
 } from "drizzle-orm";
 
 import { db, pool } from "../../src/db/client.js";
@@ -42,8 +44,16 @@ import {
 } from "../../src/db/health-check-repository.js";
 
 import {
+  DrizzleIncidentCorrelationRepository
+} from "../../src/db/incident-correlation-repository.js";
+
+import {
   DrizzleIncidentInvestigationRepository
 } from "../../src/db/incident-investigation-repository.js";
+
+import {
+  normalizeGithubEvent
+} from "../../src/github/normalize-event.js";
 
 import {
   createWorkspaceIncidentsRouter
@@ -385,6 +395,7 @@ async function createDeploymentMapping(
     repositoryId: string;
     repositoryFullName: string;
     createdAt: Date;
+    productionWorkflowId?: string;
   }
 ): Promise<number> {
   const [created] = await db
@@ -397,6 +408,12 @@ async function createDeploymentMapping(
       repositoryFullName:
         input.repositoryFullName,
       environment: "production",
+      productionWorkflowId:
+        input.productionWorkflowId ?? null,
+      productionWorkflowPath:
+        input.productionWorkflowId === undefined
+          ? null
+          : ".github/workflows/deploy.yml",
       createdAt: input.createdAt,
       retiredAt: null
     })
@@ -1317,6 +1334,360 @@ describe(
         });
       }
     );
+
+    // -------------------------------------------------------------------------
+    // Investigation API: production workflow evidence
+    // -------------------------------------------------------------------------
+
+    it(
+      "reports missing workflow configuration without changing correlation",
+      async () => {
+        const response = await request(app)
+          .get(investigationPath(workspaceAId, incidentAId))
+          .set("Cookie", memberACookie);
+
+        const { correlation, deploymentSources, workflowEvidence } =
+          response.body.investigation;
+
+        expect(deploymentSources[0]).toMatchObject({
+          productionWorkflowId: null,
+          productionWorkflowPath: null
+        });
+
+        expect(correlation.outcome).toBe("associated");
+
+        expect(workflowEvidence).toEqual({
+          ruleVersion: "workflow-evidence-v1",
+          correlationWindowMs: 30 * 60 * 1000,
+          causation: "not_established",
+          association: {
+            outcome: "unmatched",
+            reason: "no_production_workflow_configured"
+          },
+          runs: [],
+          excluded: [],
+          truncation: {
+            workflowRuns: false,
+            deployments: false,
+            pushes: false
+          }
+        });
+      }
+    );
+
+    describe("with a production workflow", () => {
+      let repositoryId: string;
+      let installationRecordId: string;
+      let mappingId: number;
+      let startedAt: Date;
+
+      const at = (minutes: number) =>
+        new Date(
+          startedAt.getTime() + minutes * 60 * 1000
+        ).toISOString();
+
+      /** Persists a payload as the webhook path normalizes it. */
+      async function save(
+        eventName: string,
+        payload: Record<string, unknown>,
+        installationId: string | null = installationRecordId
+      ): Promise<number> {
+        const event = normalizeGithubEvent(
+          eventName,
+          randomUUID(),
+          {
+            repository: {
+              id: Number(repositoryId),
+              full_name: "commitopsy-integration/workflow-service"
+            },
+            ...payload
+          }
+        );
+
+        if (!event) {
+          throw new Error("The fixture payload was not normalized");
+        }
+
+        const [created] = await db
+          .insert(githubEvents)
+          .values({
+            ...event,
+            installationRecordId: installationId
+          })
+          .returning({ id: githubEvents.id });
+
+        return created!.id;
+      }
+
+      const saveRun = (
+        id: number,
+        event: string,
+        installationId?: string | null
+      ) =>
+        save(
+          "workflow_run",
+          {
+            action: "completed",
+            workflow_run: {
+              id,
+              name: "Deploy",
+              run_attempt: 1,
+              workflow_id: 2001,
+              head_branch: "main",
+              head_sha: "a".repeat(40),
+              html_url: `https://github.com/example/actions/runs/${id}`,
+              event,
+              status: "completed",
+              conclusion: "success",
+              created_at: at(-10),
+              run_started_at: at(-10),
+              updated_at: at(-5)
+            }
+          },
+          installationId
+        );
+
+      async function investigate(cookie = memberACookie) {
+        const response = await request(app)
+          .get(investigationPath(workspaceAId, incidentA2Id))
+          .set("Cookie", cookie);
+
+        expect(response.status).toBe(200);
+
+        return response.body.investigation;
+      }
+
+      beforeAll(async () => {
+        const [incident] = await db
+          .select({ startedAt: incidents.startedAt })
+          .from(incidents)
+          .where(eq(incidents.id, incidentA2Id));
+
+        startedAt = incident!.startedAt;
+        repositoryId = nextGithubId();
+        createdRepositoryIds.add(repositoryId);
+
+        installationRecordId =
+          await createInstallation(workspaceAId);
+
+        mappingId = await createDeploymentMapping({
+          endpointId: endpointA2Id,
+          installationRecordId,
+          repositoryId,
+          repositoryFullName:
+            "commitopsy-integration/workflow-service",
+          createdAt: new Date(at(-60)),
+          productionWorkflowId: "2001"
+        });
+      });
+
+      it(
+        "returns traceable evidence apart from the existing correlation",
+        async () => {
+          const runEventId = await saveRun(5001, "push");
+          const pullRequestEventId =
+            await saveRun(5002, "pull_request");
+          await saveRun(5003, "push", null);
+
+          const deploymentEventId = await save("deployment", {
+            action: "created",
+            deployment: {
+              id: 7001,
+              sha: "a".repeat(40),
+              environment: "production",
+              created_at: at(-8)
+            },
+            workflow_run: { id: 5001, run_attempt: 1 }
+          });
+
+          const pushEventId = await save("push", {
+            ref: "refs/heads/main",
+            before: "0".repeat(40),
+            after: "a".repeat(40),
+            commits: []
+          });
+
+          const before = await readPersistedEvidenceSnapshot();
+          const investigation = await investigate();
+
+          expect(await readPersistedEvidenceSnapshot()).toEqual(
+            before
+          );
+
+          // The run's mapping version can be found in the history.
+          expect(investigation.deploymentSources).toMatchObject([
+            {
+              id: mappingId,
+              productionWorkflowId: "2001",
+              productionWorkflowPath: ".github/workflows/deploy.yml"
+            }
+          ]);
+
+          expect(investigation.workflowEvidence).toMatchObject({
+            causation: "not_established",
+            association: {
+              outcome: "deployment_linked",
+              runId: "5001",
+              runAttempt: 1,
+              deploymentIds: ["7001"]
+            },
+            runs: [
+              {
+                runId: "5001",
+                mappingId,
+                workflowId: "2001",
+                eventIds: [runEventId],
+                startedAt: at(-10),
+                completedAt: at(-5),
+                stateAtIncident: "completed",
+                conclusionAtIncident: "success",
+                trigger: "push",
+                associationExclusion: null,
+                deployments: [
+                  {
+                    deploymentId: "7001",
+                    basis: "workflow_run_id",
+                    eventIds: [deploymentEventId],
+                    matchesMappedEnvironment: true,
+                    matchesRunCommit: true,
+                    sameMappingVersion: true
+                  }
+                ],
+                push: {
+                  status: "triggering_push",
+                  links: [{ eventId: pushEventId }]
+                }
+              },
+              {
+                runId: "5002",
+                eventIds: [pullRequestEventId],
+                trigger: "pull_request",
+                associationExclusion: "pull_request_trigger",
+                deployments: []
+              }
+            ],
+            excluded: [
+              {
+                evidence: "workflow_run",
+                reason: "unverified_provenance",
+                eventCount: 1,
+                eventIds: []
+              }
+            ]
+          });
+
+          // Internal installation IDs are never exposed.
+          expect(JSON.stringify(investigation)).not.toContain(
+            installationRecordId
+          );
+
+          // The existing correlation needs a deployment status, which this
+          // incident lacks. Workflow evidence does not alter that result.
+          const correlation =
+            await new DrizzleIncidentCorrelationRepository(db)
+              .correlateForWorkspace({
+                incidentId: incidentA2Id,
+                workspaceId: workspaceAId
+              });
+
+          expect(investigation.correlation).toEqual(
+            JSON.parse(JSON.stringify(correlation))
+          );
+
+          expect(investigation.correlation.outcome).toBe(
+            "unmatched"
+          );
+
+          expect(investigation.truncation).toEqual({
+            healthChecks: false,
+            deploymentStatuses: false
+          });
+        }
+      );
+
+      it("reports ambiguity instead of choosing a run", async () => {
+        await saveRun(5004, "workflow_dispatch");
+
+        const { workflowEvidence } =
+          await investigate(ownerACookie);
+
+        expect(workflowEvidence.association).toEqual({
+          outcome: "ambiguous",
+          reason: "multiple_eligible_runs"
+        });
+
+        expect(
+          workflowEvidence.runs.map(
+            (run: { runId: string }) => run.runId
+          )
+        ).toEqual(["5001", "5002", "5004"]);
+      });
+
+      it("reports truncated evidence as insufficient", async () => {
+        // Remove the ambiguity, then exceed the limit of 500 pushes.
+        await db
+          .delete(githubEvents)
+          .where(
+            and(
+              eq(githubEvents.repositoryId, repositoryId),
+              sql`${githubEvents.summary} ->> 'runId' = '5004'`
+            )
+          );
+
+        await pool.query(
+          `
+            INSERT INTO github_events (
+              delivery_id, event_name, repository_id,
+              repository_full_name, installation_record_id,
+              commit_sha, summary
+            )
+            SELECT
+              gen_random_uuid(), 'push', $1,
+              'commitopsy-integration/workflow-service', $2, $3,
+              '{"ref": "refs/heads/other"}'::jsonb
+            FROM generate_series(1, 500)
+          `,
+          [repositoryId, installationRecordId, "a".repeat(40)]
+        );
+
+        const { workflowEvidence, truncation } =
+          await investigate();
+
+        expect(workflowEvidence).toMatchObject({
+          association: {
+            outcome: "insufficient_evidence",
+            reason: "evidence_truncated"
+          },
+          truncation: {
+            workflowRuns: false,
+            deployments: false,
+            pushes: true
+          }
+        });
+
+        expect(truncation).toEqual({
+          healthChecks: false,
+          deploymentStatuses: false
+        });
+      });
+
+      it("does not expose the evidence to another workspace", async () => {
+        const outsider = await request(app)
+          .get(investigationPath(workspaceAId, incidentA2Id))
+          .set("Cookie", ownerBCookie);
+
+        const ownWorkspace = await request(app)
+          .get(investigationPath(workspaceBId, incidentA2Id))
+          .set("Cookie", ownerBCookie);
+
+        expect(outsider.status).toBe(404);
+        expect(ownWorkspace.status).toBe(404);
+
+        for (const { body } of [outsider, ownWorkspace]) {
+          expect(Object.keys(body)).toEqual(["error"]);
+        }
+      });
+    });
 
     // -------------------------------------------------------------------------
     // Investigation API: read-only behavior

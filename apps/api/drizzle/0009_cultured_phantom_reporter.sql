@@ -1,0 +1,3 @@
+CREATE INDEX "github_events_workflow_run_lookup_idx" ON "github_events" USING btree ("repository_id",("summary" ->> 'workflowId'),"occurred_at") WHERE "github_events"."event_name" = 'workflow_run';--> statement-breakpoint
+CREATE INDEX "github_events_deployment_run_link_idx" ON "github_events" USING btree ("repository_id",("summary" ->> 'workflowRunId')) WHERE "github_events"."event_name" IN ('deployment', 'deployment_status');--> statement-breakpoint
+CREATE INDEX "github_events_commit_lookup_idx" ON "github_events" USING btree ("repository_id","commit_sha") WHERE "github_events"."event_name" IN ('push', 'deployment', 'deployment_status');
