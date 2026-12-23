@@ -2,8 +2,10 @@
 import {
   and,
   asc,
+  desc,
   eq,
   isNull,
+  lt,
   sql
 } from "drizzle-orm";
 
@@ -17,6 +19,7 @@ import {
   endpointDeploymentSources,
   githubAppInstallations,
   githubAppRepositories,
+  healthCheckResults,
   monitoredEndpoints
 } from "./schema.js";
 
@@ -41,6 +44,13 @@ export interface WorkspaceEndpointChanges {
   name?: string;
   intervalSeconds?: number;
   enabled?: boolean;
+}
+
+export interface ListEndpointHealthHistoryInput {
+  endpointId: number;
+  workspaceId: string;
+  limit: number;
+  cursor?: number;
 }
 
 export interface ConfigureDeploymentSourceInput {
@@ -240,12 +250,137 @@ export class DrizzleWorkspaceEndpointRepository {
    * URL changes are deliberately excluded until the application
    * has a dedicated SSRF-safe endpoint update service.
    */
-  async updateForWorkspace(
-    endpointId: number,
-    workspaceId: string,
-    changes: WorkspaceEndpointChanges
-  ): Promise<WorkspaceEndpoint | null> {
-    this.validateEndpointId(endpointId);
+
+    // ---------------------------------------------------------------------------
+  // Health-check history
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Returns paginated health-check history for an endpoint.
+   *
+   * Workspace ownership is verified before health history is queried.
+   *
+   * Pagination:
+   * - Newest persisted observations first.
+   * - Uses the health-check ID as a stable cursor.
+   * - Fetches one additional record to determine whether another page exists.
+   *
+   * Disabled endpoints retain their health history.
+   *
+   * Returns null when the endpoint does not belong to the workspace.
+   */
+  async listHealthHistoryForWorkspace(
+    input: ListEndpointHealthHistoryInput
+  ) {
+    this.validateEndpointId(input.endpointId);
+
+    if (
+      typeof input.workspaceId !== "string" ||
+      input.workspaceId.trim().length === 0
+    ) {
+      throw new TypeError(
+        "workspaceId must be a non-empty string"
+      );
+    }
+
+    if (
+      !Number.isSafeInteger(input.limit) ||
+      input.limit < 1 ||
+      input.limit > 100
+    ) {
+      throw new RangeError(
+        "limit must be an integer between 1 and 100"
+      );
+    }
+
+    if (
+      input.cursor !== undefined &&
+      (
+        !Number.isSafeInteger(input.cursor) ||
+        input.cursor <= 0
+      )
+    ) {
+      throw new RangeError(
+        "cursor must be a positive safe integer"
+      );
+    }
+
+    // Verify endpoint ownership before exposing its history.
+    const endpoint = await this.findByIdForWorkspace(
+      input.endpointId,
+      input.workspaceId
+    );
+
+    if (!endpoint) {
+      return null;
+    }
+
+    const conditions = [
+      eq(
+        healthCheckResults.endpointId,
+        input.endpointId
+      ),
+      ...(input.cursor === undefined
+        ? []
+        : [
+            lt(
+              healthCheckResults.id,
+              input.cursor
+            )
+          ])
+    ];
+
+    const rows = await this.db
+      .select({
+        id: healthCheckResults.id,
+        endpointId: healthCheckResults.endpointId,
+        checkedAt: healthCheckResults.checkedAt,
+        outcome: healthCheckResults.outcome,
+        httpStatus: healthCheckResults.httpStatus,
+        latencyMs: healthCheckResults.latencyMs,
+        failureCode: healthCheckResults.failureCode
+      })
+      .from(healthCheckResults)
+      .where(
+        and(...conditions)
+      )
+      .orderBy(
+        desc(healthCheckResults.id)
+      )
+      .limit(input.limit + 1);
+
+    const hasMore = rows.length > input.limit;
+
+    const healthChecks = rows.slice(
+      0,
+      input.limit
+    );
+
+    const lastHealthCheck =
+      healthChecks[healthChecks.length - 1];
+
+    return {
+      healthChecks,
+
+      page: {
+        limit: input.limit,
+
+        hasMore,
+
+        nextCursor:
+          hasMore && lastHealthCheck
+            ? String(lastHealthCheck.id)
+            : null
+      }
+    };
+  }
+
+ async updateForWorkspace(
+     endpointId: number,
+     workspaceId: string,
+     changes: WorkspaceEndpointChanges
+   ): Promise<WorkspaceEndpoint | null> {
+     this.validateEndpointId(endpointId);
 
     if (Object.keys(changes).length === 0) {
       throw new TypeError(
