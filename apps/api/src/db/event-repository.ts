@@ -1,4 +1,6 @@
 
+import { isDeepStrictEqual } from "node:util";
+
 import type {
   NodePgDatabase
 } from "drizzle-orm/node-postgres";
@@ -6,7 +8,8 @@ import type {
 import {
   and,
   eq,
-  isNull
+  isNull,
+  or
 } from "drizzle-orm";
 
 import * as schema from "./schema.js";
@@ -77,6 +80,55 @@ export interface GithubEventRepository {
 }
 
 // -----------------------------------------------------------------------------
+// Event identity
+// -----------------------------------------------------------------------------
+
+/**
+ * Whether a stored row holds exactly the given event, apart from its
+ * delivery ID and installation.
+ *
+ * A shared delivery or resource ID alone is not enough: the row's content is
+ * about to be treated as verified, so all of it must match. A summary field
+ * that the row predates counts as null, and so must be null in the event.
+ */
+function isSameEvent(
+  stored: typeof githubEvents.$inferSelect,
+  event: NewGithubEvent
+): boolean {
+  // Match the form in which JSONB stores the summary.
+  const summary = JSON.parse(
+    JSON.stringify(event.summary)
+  ) as Record<string, unknown>;
+
+  const storedSummary: Record<string, unknown> = stored.summary;
+
+  return (
+    stored.eventName === event.eventName &&
+    stored.action === event.action &&
+    stored.repositoryId === event.repositoryId &&
+    stored.repositoryFullName === event.repositoryFullName &&
+    stored.occurredAt?.getTime() === event.occurredAt?.getTime() &&
+    stored.commitSha === event.commitSha &&
+    stored.sourceEventId === (event.sourceEventId ?? null) &&
+    stored.deploymentId === (event.deploymentId ?? null) &&
+    stored.deploymentEnvironment ===
+      (event.deploymentEnvironment ?? null) &&
+    stored.deploymentState === (event.deploymentState ?? null) &&
+    [
+      ...new Set([
+        ...Object.keys(summary),
+        ...Object.keys(storedSummary)
+      ])
+    ].every((key) =>
+      isDeepStrictEqual(
+        storedSummary[key] ?? null,
+        summary[key] ?? null
+      )
+    )
+  );
+}
+
+// -----------------------------------------------------------------------------
 // PostgreSQL implementation
 // -----------------------------------------------------------------------------
 
@@ -133,7 +185,7 @@ export class DrizzleGithubEventRepository
    * Lock ordering:
    * 1. Installation
    * 2. Repository
-   * 3. Event insertion
+   * 3. Event insertion, or the existing duplicate event
    *
    * This is consistent with repository synchronization, which locks
    * the installation before updating repository records.
@@ -256,9 +308,64 @@ export class DrizzleGithubEventRepository
           id: githubEvents.id
         });
 
-      return inserted.length === 1
-        ? { status: "inserted" }
-        : { status: "duplicate" };
+      if (inserted.length === 1) {
+        return { status: "inserted" };
+      }
+
+      // -----------------------------------------------------------------------
+      // 4. Record provenance missing from a duplicate legacy event.
+      //
+      // The event may first have arrived without an installation. This
+      // delivery is verified, so it can supply that, and nothing else.
+      //
+      // The delivery ID and the resource identity can conflict with two
+      // different rows. It is then unclear which event this is, so neither
+      // is changed. The row lock makes concurrent deliveries take turns.
+      // -----------------------------------------------------------------------
+
+      const sameDelivery = eq(
+        githubEvents.deliveryId,
+        event.deliveryId
+      );
+
+      const duplicates = await tx
+        .select()
+        .from(githubEvents)
+        .where(
+          event.sourceEventId
+            ? or(
+                sameDelivery,
+                and(
+                  eq(githubEvents.repositoryId, event.repositoryId),
+                  eq(githubEvents.eventName, event.eventName),
+                  eq(githubEvents.sourceEventId, event.sourceEventId)
+                )
+              )
+            : sameDelivery
+        )
+        .orderBy(githubEvents.id)
+        .for("update");
+
+      const existing = duplicates[0];
+
+      if (
+        existing &&
+        duplicates.length === 1 &&
+        existing.installationRecordId === null &&
+        isSameEvent(existing, event)
+      ) {
+        await tx
+          .update(githubEvents)
+          .set({ installationRecordId: installation.id })
+          .where(
+            and(
+              eq(githubEvents.id, existing.id),
+              isNull(githubEvents.installationRecordId)
+            )
+          );
+      }
+
+      return { status: "duplicate" };
     });
   }
 }

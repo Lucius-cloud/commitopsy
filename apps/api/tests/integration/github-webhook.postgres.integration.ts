@@ -35,6 +35,8 @@ import {
   type NewGithubEvent
 } from "../../src/db/event-repository.js";
 
+import { normalizeGithubEvent } from "../../src/github/normalize-event.js";
+
 import {
   githubAppInstallations,
   githubAppRepositories,
@@ -1171,5 +1173,396 @@ describe("GitHub webhook PostgreSQL integration", () => {
     expect(rows[0]?.installationRecordId).toBe(
       installation.installationRecordId
     );
+  });
+
+  // ---------------------------------------------------------------------------
+  // Provenance of events first stored without an installation
+  // ---------------------------------------------------------------------------
+
+  describe("Provenance enrichment", () => {
+    const run = {
+      id: 5001,
+      name: "Deploy",
+      run_attempt: 1,
+      workflow_id: 2001,
+      head_branch: "main",
+      head_sha: "a".repeat(40),
+      event: "push",
+      status: "completed",
+      conclusion: "success",
+      created_at: "2026-12-19T10:00:00Z",
+      run_started_at: "2026-12-19T10:00:00Z",
+      updated_at: "2026-12-19T10:05:00Z"
+    };
+
+    const deployment = {
+      id: 7001,
+      sha: "a".repeat(40),
+      environment: "production",
+      created_at: "2026-12-19T10:01:00Z"
+    };
+
+    async function createSource() {
+      const installation = await createInstallation();
+      const { repositoryId, fullName } =
+        await createSyncedRepository(installation);
+
+      const event = (
+        eventName: string,
+        payload: Record<string, unknown>,
+        eventDeliveryId: string = randomUUID(),
+        id = repositoryId
+      ): NewGithubEvent => {
+        createdDeliveryIds.push(eventDeliveryId);
+
+        const normalized = normalizeGithubEvent(
+          eventName,
+          eventDeliveryId,
+          {
+            action: eventName === "workflow_run" ? "completed" : "created",
+            repository: { id: Number(id), full_name: fullName },
+            ...payload
+          }
+        );
+
+        if (!normalized) {
+          throw new Error("The fixture payload was not normalized");
+        }
+
+        return normalized;
+      };
+
+      return {
+        installation,
+        repositoryId,
+        event,
+
+        runEvent: (
+          overrides: Record<string, unknown> = {},
+          eventDeliveryId?: string
+        ) =>
+          event(
+            "workflow_run",
+            { workflow_run: { ...run, ...overrides } },
+            eventDeliveryId
+          ),
+
+        deploymentEvent: (
+          overrides: Record<string, unknown> = {},
+          workflowRun: Record<string, unknown> | null = {
+            id: 5001,
+            run_attempt: 1
+          }
+        ) =>
+          event("deployment", {
+            deployment: { ...deployment, ...overrides },
+            workflow_run: workflowRun
+          }),
+
+        saveVerified: (
+          verified: NewGithubEvent,
+          from: TestInstallation = installation
+        ) =>
+          repository.saveOnceFromInstallation(
+            verified,
+            from.githubInstallationId
+          ),
+
+        rows: () =>
+          db
+            .select()
+            .from(githubEvents)
+            .where(eq(githubEvents.repositoryId, repositoryId))
+            .orderBy(githubEvents.id)
+      };
+    }
+
+    /** Makes a repository available to a second installation as well. */
+    async function shareRepository(repositoryId: string) {
+      const other = await createInstallation();
+
+      const [existing] = await db
+        .select()
+        .from(githubAppRepositories)
+        .where(eq(githubAppRepositories.repositoryId, repositoryId));
+
+      const { id: _id, ...columns } = existing!;
+
+      await db.insert(githubAppRepositories).values({
+        ...columns,
+        installationRecordId: other.installationRecordId
+      });
+
+      return other;
+    }
+
+    it("adds only the installation when a delivery is redelivered over HTTP", async () => {
+      const installation = await createInstallation();
+      const synced = await createSyncedRepository(installation);
+      const payload = makeGitHubAppPushPayload(installation, synced);
+      const redeliveryId = randomUUID();
+      const rawBody = JSON.stringify(payload);
+
+      createdDeliveryIds.push(redeliveryId);
+
+      await request(app)
+        .post("/api/webhooks/github")
+        .set("content-type", "application/json")
+        .set("x-github-event", "push")
+        .set("x-github-delivery", redeliveryId)
+        .set("x-hub-signature-256", signRawBody(rawBody))
+        .send(rawBody)
+        .expect(202);
+
+      const load = () =>
+        db
+          .select()
+          .from(githubEvents)
+          .where(eq(githubEvents.repositoryId, synced.repositoryId));
+
+      const [legacy] = await load();
+      expect(legacy?.installationRecordId).toBeNull();
+
+      // Repeating the verified delivery changes nothing further.
+      for (let count = 0; count < 2; count += 1) {
+        const response = await sendGitHubAppWebhook(
+          payload,
+          redeliveryId
+        );
+
+        expect(response.status).toBe(202);
+        expect(response.body.duplicate).toBe(true);
+
+        expect(await load()).toEqual([
+          {
+            ...legacy,
+            installationRecordId: installation.installationRecordId
+          }
+        ]);
+      }
+    });
+
+    it("adds the installation to a deployment delivered under another ID", async () => {
+      const source = await createSource();
+      await repository.saveOnce(source.deploymentEvent());
+
+      const [legacy] = await source.rows();
+
+      expect(
+        await source.saveVerified(source.deploymentEvent())
+      ).toEqual({ status: "duplicate" });
+
+      // The original delivery ID and row are kept.
+      expect(await source.rows()).toEqual([
+        {
+          ...legacy,
+          installationRecordId:
+            source.installation.installationRecordId
+        }
+      ]);
+    });
+
+    it.each([
+      ["attempt", { run_attempt: 2 }],
+      ["run", { id: 5002 }],
+      ["commit", { head_sha: "b".repeat(40) }],
+      ["conclusion", { conclusion: "failure" }],
+      ["event time", { updated_at: "2026-12-19T10:06:00Z" }]
+    ])(
+      "does not enrich the same delivery ID with a different %s",
+      async (_label, overrides) => {
+        const source = await createSource();
+        const sharedId = randomUUID();
+        await repository.saveOnce(source.runEvent({}, sharedId));
+
+        const before = await source.rows();
+
+        expect(
+          await source.saveVerified(
+            source.runEvent(overrides, sharedId)
+          )
+        ).toEqual({ status: "duplicate" });
+
+        expect(before[0]?.installationRecordId).toBeNull();
+        expect(await source.rows()).toEqual(before);
+      }
+    );
+
+    it("does not enrich a different event type or repository", async () => {
+      const source = await createSource();
+      const other = await createSource();
+
+      const eventDeliveryId = randomUUID();
+      const repositoryDeliveryId = randomUUID();
+
+      await repository.saveOnce(source.runEvent({}, eventDeliveryId));
+      await repository.saveOnce(
+        source.runEvent({}, repositoryDeliveryId)
+      );
+
+      const before = await source.rows();
+
+      await source.saveVerified(
+        source.event("deployment", { deployment }, eventDeliveryId)
+      );
+      await other.saveVerified(
+        other.runEvent({}, repositoryDeliveryId)
+      );
+
+      expect(await source.rows()).toEqual(before);
+      expect(await other.rows()).toEqual([]);
+    });
+
+    it.each([
+      ["commit", { sha: "b".repeat(40) }, undefined],
+      ["environment", { environment: "staging" }, undefined],
+      ["creation time", { created_at: "2026-12-19T10:02:00Z" }, undefined],
+      ["workflow run", {}, { id: 5002, run_attempt: 1 }]
+    ])(
+      "does not enrich the same deployment with a different %s",
+      async (_label, overrides, workflowRun) => {
+        const source = await createSource();
+        await repository.saveOnce(source.deploymentEvent());
+
+        const before = await source.rows();
+
+        await source.saveVerified(
+          source.deploymentEvent(overrides, workflowRun)
+        );
+
+        expect(await source.rows()).toEqual(before);
+      }
+    );
+
+    it("does not vouch for a row that lacks known details", async () => {
+      // Rows stored by an earlier version have no workflow run fields.
+      const olderFormat = (event: NewGithubEvent): NewGithubEvent => {
+        const {
+          workflowRunId: _runId,
+          workflowRunAttempt: _attempt,
+          ...summary
+        } = event.summary as Record<string, unknown>;
+
+        return { ...event, summary };
+      };
+
+      const linked = await createSource();
+      await repository.saveOnce(olderFormat(linked.deploymentEvent()));
+      await linked.saveVerified(linked.deploymentEvent());
+
+      expect(await linked.rows()).toMatchObject([
+        { installationRecordId: null }
+      ]);
+
+      // Nothing is missing when no workflow created the deployment.
+      const unlinked = await createSource();
+      await repository.saveOnce(
+        olderFormat(unlinked.deploymentEvent({}, null))
+      );
+      await unlinked.saveVerified(unlinked.deploymentEvent({}, null));
+
+      expect(await unlinked.rows()).toMatchObject([
+        {
+          installationRecordId:
+            unlinked.installation.installationRecordId
+        }
+      ]);
+    });
+
+    it("does not choose between two conflicting rows", async () => {
+      const source = await createSource();
+      const first = source.deploymentEvent();
+      const second = source.deploymentEvent({ id: 7002 });
+      await repository.saveOnce(first);
+      await repository.saveOnce(second);
+
+      const before = await source.rows();
+
+      // One row has its delivery ID and the other its deployment.
+      for (const conflicting of [
+        { ...second, deliveryId: first.deliveryId },
+        { ...first, deliveryId: second.deliveryId }
+      ]) {
+        expect(await source.saveVerified(conflicting)).toEqual({
+          status: "duplicate"
+        });
+
+        expect(await source.rows()).toEqual(before);
+      }
+    });
+
+    it("never replaces an existing installation", async () => {
+      const source = await createSource();
+      const other = await shareRepository(source.repositoryId);
+
+      await source.saveVerified(source.deploymentEvent());
+      const before = await source.rows();
+
+      expect(before).toMatchObject([
+        {
+          installationRecordId:
+            source.installation.installationRecordId
+        }
+      ]);
+
+      await source.saveVerified(source.deploymentEvent(), other);
+      await repository.saveOnce(source.deploymentEvent());
+
+      expect(await source.rows()).toEqual(before);
+    });
+
+    it("lets only the first of several concurrent installations win", async () => {
+      const source = await createSource();
+      const other = await shareRepository(source.repositoryId);
+      await repository.saveOnce(source.deploymentEvent());
+
+      await Promise.all(
+        [source.installation, other, source.installation, other].map(
+          (from) =>
+            source.saveVerified(source.deploymentEvent(), from)
+        )
+      );
+
+      const settled = await source.rows();
+
+      expect(settled).toHaveLength(1);
+      expect([
+        source.installation.installationRecordId,
+        other.installationRecordId
+      ]).toContain(settled[0]?.installationRecordId);
+
+      await source.saveVerified(source.deploymentEvent());
+      await source.saveVerified(source.deploymentEvent(), other);
+
+      expect(await source.rows()).toEqual(settled);
+    });
+
+    it("requires an authorized installation and repository", async () => {
+      const source = await createSource();
+      const stranger = await createInstallation();
+      await repository.saveOnce(source.deploymentEvent());
+
+      expect(
+        await source.saveVerified(source.deploymentEvent(), stranger)
+      ).toEqual({ status: "repository_not_authorized" });
+
+      await db
+        .update(githubAppInstallations)
+        .set({ status: "suspended", suspendedAt: new Date() })
+        .where(
+          eq(
+            githubAppInstallations.id,
+            source.installation.installationRecordId
+          )
+        );
+
+      expect(
+        await source.saveVerified(source.deploymentEvent())
+      ).toEqual({ status: "installation_not_authorized" });
+
+      expect(await source.rows()).toMatchObject([
+        { installationRecordId: null }
+      ]);
+    });
   });
 });

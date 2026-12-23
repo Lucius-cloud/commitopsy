@@ -5,6 +5,10 @@ import {
 } from "./github-app-installation-client.js";
 
 import type {
+  GithubAppWorkflow
+} from "./github-app-installation-client.js";
+
+import type {
   DrizzleGithubAppRepositorySyncRepository
 } from "../db/github-app-repository-sync-repository.js";
 
@@ -32,6 +36,24 @@ export type GithubAppRepositorySyncOutcome =
     }
   | {
       status: "generation_exhausted";
+    };
+
+export type GithubAppWorkflowDiscoveryOutcome =
+  | {
+      status: "workflows_discovered";
+      workflows: GithubAppWorkflow[];
+    }
+  | {
+      status: "installation_not_found";
+    }
+  | {
+      status: "installation_not_active";
+    }
+  | {
+      status: "repository_not_available";
+    }
+  | {
+      status: "github_workflow_discovery_failed";
     };
 
 // -----------------------------------------------------------------------------
@@ -118,6 +140,108 @@ export class GithubAppRepositorySyncService {
       generation: completed.generation,
       repositoryCount: completed.repositoryCount
     };
+  }
+
+  /**
+   * Discovers GitHub Actions workflows for a repository belonging
+   * to an active installation owned by the requested workspace.
+   *
+   * Security:
+   * - Installation ownership is resolved through PostgreSQL.
+   * - Repository availability is resolved through the synchronized
+   *   workspace-scoped repository catalogue.
+   * - The caller supplies a repository ID, never a GitHub API URL.
+   * - Removed, archived and disabled repositories are rejected.
+   * - GitHub provider errors are converted into a stable outcome.
+   */
+  async listRepositoryWorkflows(
+    workspaceId: string,
+    githubInstallationId: string,
+    repositoryId: string
+  ): Promise<GithubAppWorkflowDiscoveryOutcome> {
+    if (
+      typeof workspaceId !== "string" ||
+      workspaceId.trim().length === 0 ||
+      !/^[1-9]\d{0,29}$/.test(githubInstallationId) ||
+      !/^[1-9]\d{0,29}$/.test(repositoryId)
+    ) {
+      throw new TypeError(
+        "Invalid GitHub workflow discovery input"
+      );
+    }
+
+    // -------------------------------------------------------------------------
+    // 1. Resolve the installation through workspace ownership.
+    // -------------------------------------------------------------------------
+
+    const installation =
+      await this.repository.findInstallationForWorkspace(
+        workspaceId,
+        githubInstallationId
+      );
+
+    if (!installation) {
+      return {
+        status: "installation_not_found"
+      };
+    }
+
+    if (installation.status !== "active") {
+      return {
+        status: "installation_not_active"
+      };
+    }
+
+    // -------------------------------------------------------------------------
+    // 2. Resolve the repository through the same workspace and installation.
+    // -------------------------------------------------------------------------
+
+    const repositories =
+      await this.repository.listRepositoriesForInstallation(
+        workspaceId,
+        installation.installationId
+      );
+
+    const selectedRepository = repositories.find(
+      (repository) =>
+        repository.repositoryId === repositoryId
+    );
+
+    if (
+      !selectedRepository ||
+      selectedRepository.removedAt !== null ||
+      selectedRepository.archived ||
+      selectedRepository.disabled
+    ) {
+      return {
+        status: "repository_not_available"
+      };
+    }
+
+    // -------------------------------------------------------------------------
+    // 3. Retrieve workflows using the verified installation.
+    // -------------------------------------------------------------------------
+
+    try {
+      const workflows =
+        await this.client.listRepositoryWorkflows(
+          installation.installationId,
+          selectedRepository.fullName
+        );
+
+      return {
+        status: "workflows_discovered",
+        workflows
+      };
+    } catch (error) {
+      if (error instanceof GithubAppInstallationClientError) {
+        return {
+          status: "github_workflow_discovery_failed"
+        };
+      }
+
+      throw error;
+    }
   }
 
   /**

@@ -78,6 +78,9 @@ export function createApp(dependencies: AppDependencies) {
   const workspaceRepository =
     dependencies.workspaceEndpointRepository;
 
+  // Security headers must be registered before every route.
+  app.disable("x-powered-by");
+  app.use(helmet());
 
   // ---------------------------------------------------------------------------
 // Protected workspace incident investigation API
@@ -112,9 +115,6 @@ if (
       "Authentication is required when GitHub App integration is enabled"
     );
   }
-
-  app.disable("x-powered-by");
-  app.use(helmet());
 
   // ---------------------------------------------------------------------------
   // GitHub webhooks
@@ -233,7 +233,13 @@ if (
       "/api/workspaces/:workspaceId/endpoints",
       createWorkspaceEndpointsRouter({
         auth: authInstance,
-        repository: workspaceRepository
+        repository: workspaceRepository,
+        ...(dependencies.githubApp
+          ? {
+              workflowDiscovery:
+                dependencies.githubApp.repositorySyncService
+            }
+          : {})
       })
     );
   }

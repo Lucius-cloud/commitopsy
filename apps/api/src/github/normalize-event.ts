@@ -47,6 +47,19 @@ const pushPayloadSchema = z.object({
   sender: senderSchema.optional()
 }).passthrough();
 
+// Attempt numbers start at 1 and increase when a run is re-run.
+const runAttemptSchema = z.number().int().positive();
+
+// Identifies the workflow run that created a deployment.
+//
+// GitHub omits it, or sends null, when no workflow created the deployment.
+// The link is supplementary, so a malformed value is stored as missing
+// instead of rejecting otherwise valid deployment evidence.
+const deploymentWorkflowRunSchema = z.object({
+  id: githubIdSchema,
+  run_attempt: runAttemptSchema.optional().catch(undefined)
+}).passthrough().nullable().optional().catch(null);
+
 // -----------------------------------------------------------------------------
 // Workflow run event
 // -----------------------------------------------------------------------------
@@ -60,6 +73,7 @@ const workflowRunPayloadSchema = z.object({
     id: githubIdSchema,
     name: z.string().nullable().optional(),
     run_number: z.number().int().optional(),
+    run_attempt: runAttemptSchema.optional().catch(undefined),
     workflow_id: z.number().int().optional(),
     head_branch: z.string().optional(),
     head_sha: z.string().optional(),
@@ -109,6 +123,8 @@ const deploymentPayloadSchema = z.object({
 
   deployment: deploymentObjectSchema,
 
+  workflow_run: deploymentWorkflowRunSchema,
+
   sender: senderSchema.optional()
 }).passthrough();
 
@@ -145,6 +161,8 @@ const deploymentStatusPayloadSchema = z.object({
 
   deployment_status: deploymentStatusObjectSchema,
 
+  workflow_run: deploymentWorkflowRunSchema,
+
   sender: senderSchema.optional()
 }).passthrough();
 
@@ -180,6 +198,18 @@ function workflowPaths(
       )
     )
   ].sort();
+}
+
+/**
+ * Identity of the workflow run attempt that created a deployment.
+ */
+function workflowRunLink(
+  run: z.infer<typeof deploymentWorkflowRunSchema>
+) {
+  return {
+    workflowRunId: run ? String(run.id) : null,
+    workflowRunAttempt: run?.run_attempt ?? null
+  };
 }
 
 // -----------------------------------------------------------------------------
@@ -317,6 +347,7 @@ export function normalizeGithubEvent(
         workflowId: run.workflow_id ?? null,
         workflowName: run.name ?? null,
         runNumber: run.run_number ?? null,
+        runAttempt: run.run_attempt ?? null,
         branch: run.head_branch ?? null,
         workflowPath: run.path ?? null,
         triggeringEvent: run.event ?? null,
@@ -385,6 +416,8 @@ export function normalizeGithubEvent(
 
       summary: {
         deploymentId,
+
+        ...workflowRunLink(payload.workflow_run),
 
         ref: deployment.ref ?? null,
 
@@ -469,6 +502,8 @@ export function normalizeGithubEvent(
         deploymentId,
 
         deploymentStatusId: statusId,
+
+        ...workflowRunLink(payload.workflow_run),
 
         state: status.state,
 

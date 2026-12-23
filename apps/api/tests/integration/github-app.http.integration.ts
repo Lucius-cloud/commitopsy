@@ -175,6 +175,16 @@ let repositorySnapshot: GithubAppRepository[] = [];
 
 let repositoryApiFailure = false;
 
+let workflowSnapshot: Array<{
+  id: number;
+  name: string;
+  path: string;
+  state: string;
+  html_url: string;
+}> = [];
+
+let workflowApiFailure = false;
+
 function jsonResponse(
   payload: unknown,
   status = 200
@@ -256,6 +266,28 @@ const installationApiFetch: typeof fetch = async (
       repositories: repositorySnapshot.map(
         toGithubApiRepository
       )
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Repository workflow listing
+  // ---------------------------------------------------------------------------
+
+  if (
+    init?.method === "GET" &&
+    /^\/repos\/[^/]+\/[^/]+\/actions\/workflows$/.test(
+      url.pathname
+    )
+  ) {
+    if (workflowApiFailure) {
+      return jsonResponse({
+        message: "simulated GitHub workflow API failure"
+      }, 500);
+    }
+
+    return jsonResponse({
+      total_count: workflowSnapshot.length,
+      workflows: workflowSnapshot
     });
   }
 
@@ -457,11 +489,14 @@ function makeInstallation(
     repositorySelection: "selected",
 
     permissions: {
+      actions: "read",
       contents: "read",
       metadata: "read"
     },
 
     events: [
+      "push",
+      "workflow_run",
       "deployment",
       "deployment_status"
     ],
@@ -508,6 +543,24 @@ function makeRepository(
   };
 }
 
+function makeWorkflow(
+  id: number,
+  repositoryFullName: string
+) {
+  return {
+    id,
+
+    name: `Workflow ${id}`,
+
+    path: `.github/workflows/workflow-${id}.yml`,
+
+    state: "active",
+
+    html_url:
+      `https://github.com/${repositoryFullName}/actions/workflows/${id}`
+  };
+}
+
 // -----------------------------------------------------------------------------
 // GitHub API mock helpers
 // -----------------------------------------------------------------------------
@@ -548,6 +601,18 @@ function repositoriesPath(workspaceId: string): string {
 
 function repositorySyncPath(workspaceId: string): string {
   return `/api/workspaces/${workspaceId}/github-app/repositories/sync`;
+}
+
+function repositoryWorkflowsPath(
+  workspaceId: string,
+  repositoryId: string,
+  installationId: string
+): string {
+  return (
+    `/api/workspaces/${workspaceId}` +
+    `/github-app/repositories/${repositoryId}` +
+    `/workflows?installationId=${encodeURIComponent(installationId)}`
+  );
 }
 
 async function startConnection(
@@ -720,6 +785,9 @@ describe("GitHub App HTTP integration", () => {
 
     repositorySnapshot = [];
     repositoryApiFailure = false;
+
+    workflowSnapshot = [];
+    workflowApiFailure = false;
   });
 
   afterEach(async () => {
@@ -1278,6 +1346,326 @@ describe("GitHub App HTTP integration", () => {
       error: "workspace_not_found"
     });
   });
+
+  // ---------------------------------------------------------------------------
+  // Repository workflow discovery
+  // ---------------------------------------------------------------------------
+
+  it(
+    "allows workspace members to discover workflows for their synchronized repositories",
+    async () => {
+      const owner = await createActor("owner");
+
+      const member = await createWorkspaceMember(
+        owner.workspaceId,
+        "member"
+      );
+
+      const installation = makeInstallation();
+
+      const repository = makeRepository(6101, {
+        fullName: "commitopsy/repository-6101",
+        htmlUrl:
+          "https://github.com/commitopsy/repository-6101"
+      });
+
+      const callbackResponse = await connectInstallation(
+        owner,
+        installation,
+        [repository]
+      );
+
+      expect(callbackResponse.status).toBe(200);
+
+      workflowSnapshot = [
+        makeWorkflow(
+          7001,
+          repository.fullName
+        ),
+        {
+          ...makeWorkflow(
+            7002,
+            repository.fullName
+          ),
+          name: "Pull request checks",
+          path: ".github/workflows/ci.yml"
+        }
+      ];
+
+      const response = await request(app)
+        .get(
+          repositoryWorkflowsPath(
+            owner.workspaceId,
+            repository.id,
+            installation.id
+          )
+        )
+        .set("Cookie", member.cookie);
+
+      expect(response.status).toBe(200);
+
+      expect(response.body.workflows).toEqual([
+        {
+          id: "7001",
+          name: "Workflow 7001",
+          path: ".github/workflows/workflow-7001.yml",
+          state: "active",
+          htmlUrl:
+            "https://github.com/commitopsy/repository-6101/actions/workflows/7001"
+        },
+        {
+          id: "7002",
+          name: "Pull request checks",
+          path: ".github/workflows/ci.yml",
+          state: "active",
+          htmlUrl:
+            "https://github.com/commitopsy/repository-6101/actions/workflows/7002"
+        }
+      ]);
+    }
+  );
+
+  it(
+    "rejects unauthenticated workflow discovery requests",
+    async () => {
+      const response = await request(app)
+        .get(
+          repositoryWorkflowsPath(
+            "00000000-0000-4000-8000-000000000001",
+            "6101",
+            "12345"
+          )
+        );
+
+      expect(response.status).toBe(401);
+
+      expect(response.body).toEqual({
+        error: "unauthorized"
+      });
+    }
+  );
+
+  it(
+    "prevents a workspace from discovering another workspace's installation workflows",
+    async () => {
+      const ownerA = await createActor("owner");
+      const ownerB = await createActor("owner");
+
+      const installationA = makeInstallation();
+      const installationB = makeInstallation();
+
+      const responseA = await connectInstallation(
+        ownerA,
+        installationA,
+        [makeRepository(6201)]
+      );
+
+      const responseB = await connectInstallation(
+        ownerB,
+        installationB,
+        [makeRepository(6202)]
+      );
+
+      expect(responseA.status).toBe(200);
+      expect(responseB.status).toBe(200);
+
+      const response = await request(app)
+        .get(
+          repositoryWorkflowsPath(
+            ownerA.workspaceId,
+            "6202",
+            installationB.id
+          )
+        )
+        .set("Cookie", ownerA.cookie);
+
+      expect(response.status).toBe(404);
+
+      expect(response.body).toEqual({
+        error: "github_installation_not_found"
+      });
+    }
+  );
+
+  it(
+    "does not expose another workspace's repository through a locally owned installation",
+    async () => {
+      const ownerA = await createActor("owner");
+      const ownerB = await createActor("owner");
+
+      const installationA = makeInstallation();
+      const installationB = makeInstallation();
+
+      const responseA = await connectInstallation(
+        ownerA,
+        installationA,
+        [makeRepository(6251)]
+      );
+
+      const responseB = await connectInstallation(
+        ownerB,
+        installationB,
+        [makeRepository(6252)]
+      );
+
+      expect(responseA.status).toBe(200);
+      expect(responseB.status).toBe(200);
+
+      const response = await request(app)
+        .get(
+          repositoryWorkflowsPath(
+            ownerA.workspaceId,
+            "6252",
+            installationA.id
+          )
+        )
+        .set("Cookie", ownerA.cookie);
+
+      expect(response.status).toBe(404);
+
+      expect(response.body).toEqual({
+        error: "github_repository_not_available"
+      });
+    }
+  );
+
+  it(
+    "rejects workflow discovery for repositories not in the synchronized installation catalogue",
+    async () => {
+      const owner = await createActor("owner");
+
+      const installation = makeInstallation();
+
+      const callbackResponse = await connectInstallation(
+        owner,
+        installation,
+        [makeRepository(6301)]
+      );
+
+      expect(callbackResponse.status).toBe(200);
+
+      const response = await request(app)
+        .get(
+          repositoryWorkflowsPath(
+            owner.workspaceId,
+            "6302",
+            installation.id
+          )
+        )
+        .set("Cookie", owner.cookie);
+
+      expect(response.status).toBe(404);
+
+      expect(response.body).toEqual({
+        error: "github_repository_not_available"
+      });
+    }
+  );
+
+  it(
+    "rejects workflow discovery when the installation is suspended",
+    async () => {
+      const owner = await createActor("owner");
+
+      const installation = makeInstallation();
+
+      const callbackResponse = await connectInstallation(
+        owner,
+        installation,
+        [makeRepository(6401)]
+      );
+
+      expect(callbackResponse.status).toBe(200);
+
+      const suspendedAt = new Date();
+
+      await db
+        .update(githubAppInstallations)
+        .set({
+          status: "suspended",
+          suspendedAt,
+          updatedAt: suspendedAt
+        })
+        .where(
+          eq(
+            githubAppInstallations.installationId,
+            installation.id
+          )
+        );
+
+      const response = await request(app)
+        .get(
+          repositoryWorkflowsPath(
+            owner.workspaceId,
+            "6401",
+            installation.id
+          )
+        )
+        .set("Cookie", owner.cookie);
+
+      expect(response.status).toBe(409);
+
+      expect(response.body).toEqual({
+        error: "github_installation_not_active"
+      });
+    }
+  );
+
+  it(
+    "returns a stable error when GitHub workflow discovery fails",
+    async () => {
+      const owner = await createActor("owner");
+
+      const installation = makeInstallation();
+
+      const callbackResponse = await connectInstallation(
+        owner,
+        installation,
+        [makeRepository(6501)]
+      );
+
+      expect(callbackResponse.status).toBe(200);
+
+      workflowApiFailure = true;
+
+      const response = await request(app)
+        .get(
+          repositoryWorkflowsPath(
+            owner.workspaceId,
+            "6501",
+            installation.id
+          )
+        )
+        .set("Cookie", owner.cookie);
+
+      expect(response.status).toBe(502);
+
+      expect(response.body).toEqual({
+        error: "github_workflow_discovery_failed"
+      });
+    }
+  );
+
+  it(
+    "rejects malformed workflow discovery identifiers",
+    async () => {
+      const owner = await createActor("owner");
+
+      const response = await request(app)
+        .get(
+          `/api/workspaces/${owner.workspaceId}` +
+          `/github-app/repositories/invalid/workflows` +
+          `?installationId=${nextGithubId()}`
+        )
+        .set("Cookie", owner.cookie);
+
+      expect(response.status).toBe(400);
+
+      expect(response.body).toEqual({
+        error: "invalid_github_repository_id"
+      });
+    }
+  );
 
   // ---------------------------------------------------------------------------
   // Manual synchronization authorization and ownership

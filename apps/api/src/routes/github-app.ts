@@ -76,6 +76,16 @@ const repositorySyncRequestSchema = z.object({
   installationId: installationIdSchema
 }).strict();
 
+// Workflow discovery accepts only a GitHub installation ID.
+// The repository ID is validated separately from the path parameter.
+const repositoryWorkflowQuerySchema = z.object({
+  installationId: installationIdSchema
+}).strict();
+
+const repositoryIdSchema = z
+  .string()
+  .regex(/^[1-9]\d{0,29}$/);
+
 // -----------------------------------------------------------------------------
 // Dependencies
 // -----------------------------------------------------------------------------
@@ -97,7 +107,9 @@ export interface GithubAppRouterDependencies {
 
   repositorySyncService: Pick<
     GithubAppRepositorySyncService,
-    "synchronizeInstallation" | "getWorkspaceCatalog"
+    | "synchronizeInstallation"
+    | "getWorkspaceCatalog"
+    | "listRepositoryWorkflows"
   >;
 }
 
@@ -490,6 +502,112 @@ export function createGithubAppRouter(
         res.status(200).json({
           installations: response
         });
+      } catch (error) {
+        next(error);
+      }
+    }
+  );
+
+  // ---------------------------------------------------------------------------
+  // GET /api/workspaces/:workspaceId/github-app/repositories/:repositoryId/workflows
+  //
+  // Workspace members can discover workflows for repositories accessible
+  // through an active GitHub App installation.
+  //
+  // Installation and repository ownership are verified by the service.
+  // ---------------------------------------------------------------------------
+
+  router.get(
+    "/workspaces/:workspaceId/github-app/repositories/:repositoryId/workflows",
+    requireAuth,
+    requireWorkspaceMember,
+    async (
+      req: Request,
+      res: Response,
+      next: NextFunction
+    ) => {
+      try {
+        const userId = getSessionUserId(req, res);
+
+        if (!userId) {
+          return;
+        }
+
+        const workspaceId = req.workspaceAccess?.id;
+
+        if (!workspaceId) {
+          res.status(403).json({
+            error: "workspace_access_required"
+          });
+
+          return;
+        }
+
+        const parsedQuery =
+          repositoryWorkflowQuerySchema.safeParse(
+            req.query
+          );
+
+        if (!parsedQuery.success) {
+          res.status(400).json({
+            error: "invalid_github_workflow_discovery_input"
+          });
+
+          return;
+        }
+
+        const parsedRepositoryId =
+          repositoryIdSchema.safeParse(
+            req.params.repositoryId
+          );
+
+        if (!parsedRepositoryId.success) {
+          res.status(400).json({
+            error: "invalid_github_repository_id"
+          });
+
+          return;
+        }
+
+        const result =
+          await dependencies.repositorySyncService
+            .listRepositoryWorkflows(
+              workspaceId,
+              parsedQuery.data.installationId,
+              parsedRepositoryId.data
+            );
+
+        switch (result.status) {
+          case "workflows_discovered":
+            res.status(200).json({
+              workflows: result.workflows
+            });
+            return;
+
+          case "installation_not_found":
+            res.status(404).json({
+              error: "github_installation_not_found"
+            });
+            return;
+
+          case "installation_not_active":
+            res.status(409).json({
+              error: "github_installation_not_active"
+            });
+            return;
+
+          case "repository_not_available":
+            res.status(404).json({
+              error: "github_repository_not_available"
+            });
+            return;
+
+          case "github_workflow_discovery_failed":
+            res.status(502).json({
+              error: "github_workflow_discovery_failed"
+            });
+            return;
+        }
       } catch (error) {
         next(error);
       }
