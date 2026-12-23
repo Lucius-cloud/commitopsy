@@ -13,12 +13,17 @@ import * as schema from "../../src/db/schema.js";
 import {
   endpointDeploymentSources,
   githubAppInstallations,
+  githubAppRepositories,
   githubEvents,
   healthCheckResults,
   incidents,
   monitoredEndpoints,
   workspaces
 } from "../../src/db/schema.js";
+
+import {
+  DrizzleGithubEventRepository
+} from "../../src/db/event-repository.js";
 
 import {
   DrizzleHealthCheckRepository
@@ -410,6 +415,14 @@ describe("Workflow evidence PostgreSQL integration", () => {
       await db
         .delete(monitoredEndpoints)
         .where(inArray(monitoredEndpoints.id, endpointIds));
+      await db
+        .delete(githubAppRepositories)
+        .where(
+          inArray(
+            githubAppRepositories.installationRecordId,
+            installationIds
+          )
+        );
       await db
         .delete(githubAppInstallations)
         .where(inArray(githubAppInstallations.id, installationIds));
@@ -922,6 +935,74 @@ describe("Workflow evidence PostgreSQL integration", () => {
         eventIds: []
       }
     ]);
+  });
+
+  it("uses legacy events once a verified redelivery vouches for them", async () => {
+    const scenario = await createScenario();
+    const unverified = { installationId: null };
+    const link = { id: 5001, run_attempt: 1 };
+
+    const eventIds = [
+      await scenario.run(-10, -5, {}, unverified),
+      await scenario.deploy(7001, -8, link, SHA, unverified)
+    ];
+
+    expect((await scenario.evidence()).association).toEqual({
+      outcome: "insufficient_evidence",
+      reason: "unverified_provenance"
+    });
+
+    const [installation] = await db
+      .select({ githubId: githubAppInstallations.installationId })
+      .from(githubAppInstallations)
+      .where(eq(githubAppInstallations.id, scenario.installationId));
+
+    await db.insert(githubAppRepositories).values({
+      installationRecordId: scenario.installationId,
+      repositoryId: scenario.repositoryId,
+      name: "service",
+      fullName: "acme/service",
+      ownerId: "1",
+      ownerLogin: "acme",
+      visibility: "private",
+      isPrivate: true,
+      htmlUrl: "https://github.com/acme/service",
+      githubCreatedAt: new Date(),
+      githubUpdatedAt: new Date(),
+      lastSeenSyncGeneration: 1
+    });
+
+    const stored = await db
+      .select()
+      .from(githubEvents)
+      .where(inArray(githubEvents.id, eventIds));
+
+    for (const {
+      id: _id,
+      installationRecordId: _installation,
+      receivedAt: _receivedAt,
+      ...event
+    } of stored) {
+      expect(
+        await new DrizzleGithubEventRepository(
+          db
+        ).saveOnceFromInstallation(event, installation!.githubId)
+      ).toEqual({ status: "duplicate" });
+    }
+
+    expect(await scenario.evidence()).toMatchObject({
+      association: {
+        outcome: "deployment_linked",
+        deploymentIds: ["7001"]
+      },
+      runs: [
+        {
+          eventIds: [eventIds[0]],
+          deployments: [{ eventIds: [eventIds[1]] }]
+        }
+      ],
+      excluded: []
+    });
   });
 
   // ---------------------------------------------------------------------------
