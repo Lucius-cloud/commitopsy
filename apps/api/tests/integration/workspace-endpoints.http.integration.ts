@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import {
   afterAll,
   beforeAll,
+  beforeEach,
   describe,
   expect,
   it,
@@ -18,7 +19,7 @@ import { betterAuth } from "better-auth";
 import { testUtils } from "better-auth/plugins";
 import { drizzleAdapter } from "@better-auth/drizzle-adapter";
 
-import { inArray } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 
 import { db, pool } from "../../src/db/client.js";
 
@@ -26,6 +27,7 @@ import {
   workspaces,
   workspaceMembers,
   monitoredEndpoints,
+  endpointDeploymentSources,
   githubAppInstallations,
   githubAppRepositories,
   healthCheckResults
@@ -36,8 +38,27 @@ import {
 } from "../../src/db/workspace-endpoint-repository.js";
 
 import {
+  DrizzleGithubAppRepositorySyncRepository
+} from "../../src/db/github-app-repository-sync-repository.js";
+
+import {
+  GithubAppInstallationClientError,
+  type GithubAppInstallationClient,
+  type GithubAppWorkflow
+} from "../../src/github/github-app-installation-client.js";
+
+import {
+  GithubAppRepositorySyncService
+} from "../../src/github/github-app-repository-sync-service.js";
+
+import {
   createWorkspaceEndpointsRouter
 } from "../../src/routes/workspace-endpoints.js";
+
+import {
+  createApp,
+  type AppDependencies
+} from "../../src/app.js";
 
 // -----------------------------------------------------------------------------
 // Deterministic DNS for endpoint-registration integration tests.
@@ -114,6 +135,40 @@ let testHelpers: TestHelpers;
 const endpointRepository =
   new DrizzleWorkspaceEndpointRepository(db);
 
+// Only the GitHub HTTP client is replaced. Installation ownership and
+// repository availability are still verified against PostgreSQL.
+const listGithubWorkflows =
+  vi.fn<GithubAppInstallationClient["listRepositoryWorkflows"]>();
+
+const workflowDiscovery = new GithubAppRepositorySyncService(
+  {
+    listRepositoryWorkflows: listGithubWorkflows
+  } as unknown as GithubAppInstallationClient,
+  new DrizzleGithubAppRepositorySyncRepository(db)
+);
+
+function makeWorkflow(
+  id: string,
+  file: string,
+  state = "active"
+): GithubAppWorkflow {
+  return {
+    id,
+    name: file,
+    path: `.github/workflows/${file}`,
+    state,
+    htmlUrl: `https://github.com/example/service/actions/workflows/${file}`
+  };
+}
+
+const deployWorkflow = makeWorkflow("2001", "deploy.yml");
+const releaseWorkflow = makeWorkflow("2002", "release.yml");
+const disabledWorkflow = makeWorkflow(
+  "2003",
+  "old-deploy.yml",
+  "disabled_manually"
+);
+
 const app = express();
 
 app.use(
@@ -128,7 +183,8 @@ app.use(
     auth: testAuth as unknown as
       typeof import("../../src/auth.js").auth,
 
-    repository: endpointRepository
+    repository: endpointRepository,
+    workflowDiscovery
   })
 );
 
@@ -383,6 +439,63 @@ function endpointHealthHistoryPath(
   );
 }
 
+/**
+ * Creates a Workspace A endpoint so that each workflow test
+ * starts with an empty deployment-source history.
+ */
+async function createWorkflowTestEndpoint() {
+  const [endpoint] = await db
+    .insert(monitoredEndpoints)
+    .values({
+      workspaceId: workspaceAId,
+      name: "Production Workflow Endpoint",
+      url: `https://${randomUUID()}.example.invalid/health`,
+      intervalSeconds: 60
+    })
+    .returning({
+      id: monitoredEndpoints.id
+    });
+
+  if (!endpoint) {
+    throw new Error("Failed to create workflow test endpoint");
+  }
+
+  testEndpointIds.push(endpoint.id);
+
+  const path =
+    `${workspaceEndpointsPath(workspaceAId)}/${endpoint.id}`;
+
+  return {
+    endpointId: endpoint.id,
+
+    configure: (
+      body: Record<string, unknown> = {},
+      target: Parameters<typeof request>[0] = app
+    ) =>
+      request(target)
+        .put(`${path}/deployment-source`)
+        .set("Cookie", ownerACookie)
+        .send({
+          installationId: deploymentSourceFixtureA.installationId,
+          repositoryId: deploymentSourceFixtureA.repositoryId,
+          environment: "production",
+          productionWorkflowId: deployWorkflow.id,
+          ...body
+        }),
+
+    // Read as a non-admin member through the public API.
+    history: async () => {
+      const response = await request(app)
+        .get(`${path}/deployment-sources`)
+        .set("Cookie", memberACookie);
+
+      expect(response.status).toBe(200);
+
+      return response.body.deploymentSources;
+    }
+  };
+}
+
 // -----------------------------------------------------------------------------
 // PostgreSQL HTTP integration tests
 // -----------------------------------------------------------------------------
@@ -390,6 +503,16 @@ function endpointHealthHistoryPath(
 describe(
   "Workspace endpoint HTTP authorization integration",
   () => {
+    beforeEach(() => {
+      listGithubWorkflows.mockReset();
+
+      listGithubWorkflows.mockResolvedValue([
+        deployWorkflow,
+        releaseWorkflow,
+        disabledWorkflow
+      ]);
+    });
+
     beforeAll(async () => {
       // -----------------------------------------------------------------------
       // Verify required migrated tables.
@@ -1368,7 +1491,9 @@ describe(
           repositoryId:
             deploymentSourceFixtureA.repositoryId,
 
-          environment: "production"
+          environment: "production",
+
+          productionWorkflowId: deployWorkflow.id
         };
 
         // Owner configures the deployment source.
@@ -1526,7 +1651,9 @@ describe(
             repositoryId:
               deploymentSourceFixtureB.repositoryId,
 
-            environment: "production"
+            environment: "production",
+
+            productionWorkflowId: deployWorkflow.id
           });
 
         expect(response.status).toBe(404);
@@ -1554,7 +1681,9 @@ describe(
             repositoryId:
               deploymentSourceFixtureA.repositoryId,
 
-            environment: "production"
+            environment: "production",
+
+            productionWorkflowId: deployWorkflow.id
           });
 
         expect(response.status).toBe(404);
@@ -1581,7 +1710,9 @@ describe(
 
             repositoryId: nextGithubId(),
 
-            environment: "production"
+            environment: "production",
+
+            productionWorkflowId: deployWorkflow.id
           });
 
         expect(response.status).toBe(422);
@@ -1589,6 +1720,320 @@ describe(
         expect(response.body).toEqual({
           error: "github_repository_not_available"
         });
+      }
+    );
+
+    // =========================================================================
+    // Production workflow selection
+    // =========================================================================
+
+    it(
+      "stores the selected active workflow with the path returned by GitHub",
+      async () => {
+        const endpoint = await createWorkflowTestEndpoint();
+
+        const response = await endpoint.configure();
+
+        expect(response.status).toBe(200);
+
+        expect(response.body).toMatchObject({
+          replaced: false,
+          deploymentSource: {
+            productionWorkflowId: deployWorkflow.id,
+            productionWorkflowPath: deployWorkflow.path
+          }
+        });
+
+        expect(listGithubWorkflows).toHaveBeenCalledExactlyOnceWith(
+          deploymentSourceFixtureA.installationId,
+          deploymentSourceFixtureA.repositoryFullName
+        );
+
+        expect(await endpoint.history()).toMatchObject([
+          {
+            productionWorkflowId: deployWorkflow.id,
+            productionWorkflowPath: deployWorkflow.path,
+            retiredAt: null
+          }
+        ]);
+      }
+    );
+
+    it(
+      "rejects missing or malformed workflow IDs and client-supplied paths",
+      async () => {
+        const endpoint = await createWorkflowTestEndpoint();
+
+        const invalidBodies = [
+          { productionWorkflowId: undefined },
+          { productionWorkflowId: null },
+          { productionWorkflowId: 2001 },
+          { productionWorkflowId: "0" },
+          { productionWorkflowId: "deploy.yml" },
+          { productionWorkflowPath: deployWorkflow.path }
+        ];
+
+        for (const body of invalidBodies) {
+          const response = await endpoint.configure(body);
+
+          expect(response.status).toBe(400);
+
+          expect(response.body).toEqual({
+            error: "invalid_deployment_source_input"
+          });
+        }
+
+        expect(listGithubWorkflows).not.toHaveBeenCalled();
+        expect(await endpoint.history()).toEqual([]);
+      }
+    );
+
+    it.each([
+      ["unknown", "9999"],
+      ["inactive", disabledWorkflow.id]
+    ])(
+      "rejects an %s workflow without changing the active mapping",
+      async (_label, productionWorkflowId) => {
+        const endpoint = await createWorkflowTestEndpoint();
+
+        expect((await endpoint.configure()).status).toBe(200);
+
+        const before = await endpoint.history();
+
+        const response = await endpoint.configure({
+          productionWorkflowId
+        });
+
+        expect(response.status).toBe(422);
+
+        expect(response.body).toEqual({
+          error: "github_workflow_not_available"
+        });
+
+        expect(await endpoint.history()).toEqual(before);
+      }
+    );
+
+    it(
+      "reports GitHub discovery failures without changing the active mapping",
+      async () => {
+        const endpoint = await createWorkflowTestEndpoint();
+
+        expect((await endpoint.configure()).status).toBe(200);
+
+        const before = await endpoint.history();
+
+        listGithubWorkflows.mockRejectedValueOnce(
+          new GithubAppInstallationClientError(
+            "github_api_request_failed"
+          )
+        );
+
+        const response = await endpoint.configure({
+          productionWorkflowId: releaseWorkflow.id
+        });
+
+        expect(response.status).toBe(502);
+
+        expect(response.body).toEqual({
+          error: "github_workflow_discovery_failed"
+        });
+
+        expect(await endpoint.history()).toEqual(before);
+      }
+    );
+
+    it(
+      "is idempotent and versions the mapping when the workflow changes",
+      async () => {
+        const endpoint = await createWorkflowTestEndpoint();
+
+        const first = await endpoint.configure();
+        const repeated = await endpoint.configure();
+
+        expect(repeated.status).toBe(200);
+        expect(repeated.body).toEqual(first.body);
+        expect(await endpoint.history()).toHaveLength(1);
+
+        const changed = await endpoint.configure({
+          productionWorkflowId: releaseWorkflow.id
+        });
+
+        expect(changed.status).toBe(200);
+        expect(changed.body.replaced).toBe(true);
+
+        const history = await endpoint.history();
+
+        expect(history).toMatchObject([
+          {
+            id: first.body.deploymentSource.id,
+            productionWorkflowId: deployWorkflow.id,
+            productionWorkflowPath: deployWorkflow.path,
+            retiredAt: changed.body.deploymentSource.createdAt
+          },
+          {
+            id: changed.body.deploymentSource.id,
+            productionWorkflowId: releaseWorkflow.id,
+            productionWorkflowPath: releaseWorkflow.path,
+            retiredAt: null
+          }
+        ]);
+      }
+    );
+
+    it(
+      "keeps legacy mappings readable and replaces them with a new version",
+      async () => {
+        const endpoint = await createWorkflowTestEndpoint();
+
+        await db.insert(endpointDeploymentSources).values({
+          endpointId: endpoint.endpointId,
+          repositoryId: deploymentSourceFixtureA.repositoryId,
+          repositoryFullName:
+            deploymentSourceFixtureA.repositoryFullName,
+          environment: "production"
+        });
+
+        const legacy = {
+          productionWorkflowId: null,
+          productionWorkflowPath: null
+        };
+
+        expect(await endpoint.history()).toMatchObject([
+          { ...legacy, retiredAt: null }
+        ]);
+
+        const response = await endpoint.configure();
+
+        expect(response.status).toBe(200);
+        expect(response.body.replaced).toBe(true);
+
+        expect(await endpoint.history()).toMatchObject([
+          { ...legacy, retiredAt: expect.any(String) },
+          {
+            productionWorkflowId: deployWorkflow.id,
+            retiredAt: null
+          }
+        ]);
+      }
+    );
+
+    it(
+      "does not contact GitHub for another workspace's endpoint, installation or repository",
+      async () => {
+        const endpoint = await createWorkflowTestEndpoint();
+
+        const foreignInstallation = await endpoint.configure({
+          installationId: deploymentSourceFixtureB.installationId,
+          repositoryId: deploymentSourceFixtureB.repositoryId
+        });
+
+        expect(foreignInstallation.status).toBe(404);
+
+        const foreignRepository = await endpoint.configure({
+          repositoryId: deploymentSourceFixtureB.repositoryId
+        });
+
+        expect(foreignRepository.status).toBe(422);
+
+        const foreignEndpoint = await request(app)
+          .put(
+            `${workspaceEndpointsPath(workspaceAId)}` +
+            `/${endpointBId}/deployment-source`
+          )
+          .set("Cookie", ownerACookie)
+          .send({
+            installationId: deploymentSourceFixtureA.installationId,
+            repositoryId: deploymentSourceFixtureA.repositoryId,
+            environment: "production",
+            productionWorkflowId: deployWorkflow.id
+          });
+
+        expect(foreignEndpoint.status).toBe(404);
+
+        expect(listGithubWorkflows).not.toHaveBeenCalled();
+        expect(await endpoint.history()).toEqual([]);
+      }
+    );
+
+    it(
+      "rejects a suspended installation before contacting GitHub",
+      async () => {
+        const endpoint = await createWorkflowTestEndpoint();
+
+        const suspended = await createDeploymentSourceHttpFixture(
+          workspaceAId,
+          "suspended"
+        );
+
+        const suspendedAt = new Date();
+
+        await db
+          .update(githubAppInstallations)
+          .set({
+            status: "suspended",
+            suspendedAt,
+            updatedAt: suspendedAt
+          })
+          .where(
+            eq(
+              githubAppInstallations.installationId,
+              suspended.installationId
+            )
+          );
+
+        const response = await endpoint.configure({
+          installationId: suspended.installationId,
+          repositoryId: suspended.repositoryId
+        });
+
+        expect(response.status).toBe(409);
+
+        expect(response.body).toEqual({
+          error: "github_installation_not_active"
+        });
+
+        expect(listGithubWorkflows).not.toHaveBeenCalled();
+      }
+    );
+
+    it(
+      "uses the application's GitHub App service and returns 503 without it",
+      async () => {
+        const endpoint = await createWorkflowTestEndpoint();
+
+        const dependencies = {
+          githubWebhookSecret: "integration-test-webhook-secret",
+          eventRepository: {},
+          auth: testAuth,
+          workspaceEndpointRepository: endpointRepository
+        } as unknown as AppDependencies;
+
+        const unavailable = await endpoint.configure(
+          {},
+          createApp(dependencies)
+        );
+
+        expect(unavailable.status).toBe(503);
+
+        expect(unavailable.body).toEqual({
+          error: "github_workflow_discovery_unavailable"
+        });
+
+        expect(await endpoint.history()).toEqual([]);
+
+        const configured = await endpoint.configure(
+          {},
+          createApp({
+            ...dependencies,
+            githubApp: {
+              repositorySyncService: workflowDiscovery
+            } as unknown as NonNullable<AppDependencies["githubApp"]>
+          })
+        );
+
+        expect(configured.status).toBe(200);
+        expect(listGithubWorkflows).toHaveBeenCalledOnce();
       }
     );
 

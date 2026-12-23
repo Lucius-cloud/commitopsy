@@ -236,7 +236,13 @@ if (
       "/api/workspaces/:workspaceId/endpoints",
       createWorkspaceEndpointsRouter({
         auth: authInstance,
-        repository: workspaceRepository
+        repository: workspaceRepository,
+        ...(dependencies.githubApp
+          ? {
+              workflowDiscovery:
+                dependencies.githubApp.repositorySyncService
+            }
+          : {})
       })
     );
   }

@@ -59,6 +59,11 @@ export interface ConfigureDeploymentSourceInput {
   installationId: string;
   repositoryId: string;
   environment: string;
+
+  // Workflow identity verified against GitHub by the caller.
+  // The path must come from GitHub's response, never from the client.
+  productionWorkflowId: string;
+  productionWorkflowPath: string;
 }
 
 export type ConfigureDeploymentSourceResult =
@@ -160,6 +165,25 @@ export class DrizzleWorkspaceEndpointRepository {
     ) {
       throw new TypeError(
         "Invalid deployment environment"
+      );
+    }
+
+    if (
+      typeof input.productionWorkflowId !== "string" ||
+      !/^[1-9]\d{0,29}$/.test(input.productionWorkflowId)
+    ) {
+      throw new TypeError(
+        "Invalid production workflow ID"
+      );
+    }
+
+    if (
+      typeof input.productionWorkflowPath !== "string" ||
+      input.productionWorkflowPath.trim().length < 1 ||
+      input.productionWorkflowPath.trim().length > 500
+    ) {
+      throw new TypeError(
+        "Invalid production workflow path"
       );
     }
   }
@@ -478,7 +502,9 @@ export class DrizzleWorkspaceEndpointRepository {
    * - Creates its replacement inside the same transaction.
    * - Uses one database timestamp for both history boundaries.
    *
-   * Repeating the same configuration is idempotent.
+   * Repeating the same configuration is idempotent. Changing only the
+   * production workflow creates a new mapping version, including when the
+   * active mapping predates workflow attribution and has no workflow.
    */
   async configureDeploymentSourceForWorkspace(
     input: ConfigureDeploymentSourceInput
@@ -487,6 +513,11 @@ export class DrizzleWorkspaceEndpointRepository {
     this.validateDeploymentSourceInput(input);
 
     const environment = input.environment.trim();
+
+    const productionWorkflowId = input.productionWorkflowId;
+
+    const productionWorkflowPath =
+      input.productionWorkflowPath.trim();
 
     return this.db.transaction(async (tx) => {
       // -----------------------------------------------------------------------
@@ -625,10 +656,13 @@ export class DrizzleWorkspaceEndpointRepository {
 
       if (
         activeMapping &&
-            activeMapping.installationRecordId === installation.id &&
-            activeMapping.repositoryId === repository.repositoryId &&
-            activeMapping.environment === environment
-
+        activeMapping.installationRecordId === installation.id &&
+        activeMapping.repositoryId === repository.repositoryId &&
+        activeMapping.environment === environment &&
+        activeMapping.productionWorkflowId ===
+          productionWorkflowId &&
+        activeMapping.productionWorkflowPath ===
+          productionWorkflowPath
       ) {
         return {
           status: "configured",
@@ -714,6 +748,8 @@ export class DrizzleWorkspaceEndpointRepository {
           repositoryId: repository.repositoryId,
           repositoryFullName: repository.fullName,
           environment,
+          productionWorkflowId,
+          productionWorkflowPath,
           createdAt: transitionTimestamp,
           retiredAt: null
         })

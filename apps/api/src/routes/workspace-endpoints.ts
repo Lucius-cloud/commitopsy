@@ -14,6 +14,10 @@ import type {
   WorkspaceEndpointChanges
 } from "../db/workspace-endpoint-repository.js";
 
+import type {
+  GithubAppRepositorySyncService
+} from "../github/github-app-repository-sync-service.js";
+
 import {
   createRequireAuth
 } from "../middleware/require-auth.js";
@@ -93,7 +97,12 @@ const configureDeploymentSourceSchema = z
       .string()
       .trim()
       .min(1)
-      .max(100)
+      .max(100),
+
+    // Only the workflow ID is accepted. Its path is resolved from GitHub.
+    productionWorkflowId: z
+      .string()
+      .regex(/^[1-9]\d{0,29}$/)
   })
   .strict();
 
@@ -104,6 +113,13 @@ const configureDeploymentSourceSchema = z
 export interface WorkspaceEndpointRouterDependencies {
   auth: typeof auth;
   repository: DrizzleWorkspaceEndpointRepository;
+
+  // Absent when the GitHub App integration is not configured.
+  // Deployment sources cannot be configured without it.
+  workflowDiscovery?: Pick<
+    GithubAppRepositorySyncService,
+    "listRepositoryWorkflows"
+  >;
 }
 
 // -----------------------------------------------------------------------------
@@ -357,6 +373,9 @@ export function createWorkspaceEndpointsRouter(
   // Owner and admin only.
   //
   // Configures or replaces the active GitHub deployment source.
+  //
+  // The selected production workflow must be active in GitHub. Its path is
+  // taken from GitHub's response and never from the request.
   // ---------------------------------------------------------------------------
 
   router.put(
@@ -390,6 +409,83 @@ export function createWorkspaceEndpointsRouter(
           return;
         }
 
+        // Verify endpoint ownership before contacting GitHub.
+        const endpoint =
+          await dependencies.repository.findByIdForWorkspace(
+            endpointId,
+            workspace.id
+          );
+
+        if (!endpoint) {
+          res.status(404).json({
+            error: "endpoint_not_found"
+          });
+
+          return;
+        }
+
+        if (!dependencies.workflowDiscovery) {
+          res.status(503).json({
+            error: "github_workflow_discovery_unavailable"
+          });
+
+          return;
+        }
+
+        // Runs before the configuration transaction so that no database
+        // locks are held during the GitHub request. The transaction
+        // verifies the endpoint, installation and repository again.
+        const discovery =
+          await dependencies.workflowDiscovery
+            .listRepositoryWorkflows(
+              workspace.id,
+              parsed.data.installationId,
+              parsed.data.repositoryId
+            );
+
+        switch (discovery.status) {
+          case "installation_not_found":
+            res.status(404).json({
+              error: "github_installation_not_found"
+            });
+            return;
+
+          case "installation_not_active":
+            res.status(409).json({
+              error: "github_installation_not_active"
+            });
+            return;
+
+          case "repository_not_available":
+            res.status(422).json({
+              error: "github_repository_not_available"
+            });
+            return;
+
+          case "github_workflow_discovery_failed":
+            res.status(502).json({
+              error: "github_workflow_discovery_failed"
+            });
+            return;
+
+          case "workflows_discovered":
+            break;
+        }
+
+        const productionWorkflow = discovery.workflows.find(
+          (workflow) =>
+            workflow.id === parsed.data.productionWorkflowId &&
+            workflow.state === "active"
+        );
+
+        if (!productionWorkflow) {
+          res.status(422).json({
+            error: "github_workflow_not_available"
+          });
+
+          return;
+        }
+
         const result =
           await dependencies.repository
             .configureDeploymentSourceForWorkspace({
@@ -397,7 +493,9 @@ export function createWorkspaceEndpointsRouter(
               workspaceId: workspace.id,
               installationId: parsed.data.installationId,
               repositoryId: parsed.data.repositoryId,
-              environment: parsed.data.environment
+              environment: parsed.data.environment,
+              productionWorkflowId: productionWorkflow.id,
+              productionWorkflowPath: productionWorkflow.path
             });
 
         switch (result.status) {
