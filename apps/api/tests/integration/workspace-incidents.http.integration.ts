@@ -1354,11 +1354,15 @@ describe(
           productionWorkflowPath: null
         });
 
-        expect(correlation.outcome).toBe("associated");
+        // Both evaluations use the same 15-minute window.
+        expect(correlation).toMatchObject({
+          outcome: "associated",
+          correlationWindowMs: 900_000
+        });
 
         expect(workflowEvidence).toEqual({
           ruleVersion: "workflow-evidence-v1",
-          correlationWindowMs: 30 * 60 * 1000,
+          correlationWindowMs: 900_000,
           causation: "not_established",
           association: {
             outcome: "unmatched",
