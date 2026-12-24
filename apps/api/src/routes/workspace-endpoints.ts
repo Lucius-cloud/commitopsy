@@ -207,8 +207,45 @@ export function createWorkspaceEndpointsRouter(
   // ---------------------------------------------------------------------------
 
   router.get("/:endpointId", async (req, res, next) => {
+    try {
+      const workspace = getAuthorizedWorkspace(req, res);
 
-      // ---------------------------------------------------------------------------
+      if (!workspace) {
+        return;
+      }
+
+      const endpointId = parseEndpointId(
+        req.params.endpointId,
+        res
+      );
+
+      if (endpointId === null) {
+        return;
+      }
+
+      const endpoint =
+        await dependencies.repository.findByIdForWorkspace(
+          endpointId,
+          workspace.id
+        );
+
+      if (!endpoint) {
+        res.status(404).json({
+          error: "endpoint_not_found"
+        });
+
+        return;
+      }
+
+      res.status(200).json({
+        endpoint
+      });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  // ---------------------------------------------------------------------------
   // GET /api/workspaces/:workspaceId/endpoints/:endpointId/health-history
   //
   // All workspace members can read health-check history.
@@ -278,47 +315,6 @@ export function createWorkspaceEndpointsRouter(
       }
     }
   );
-
-
-
-
-    try {
-      const workspace = getAuthorizedWorkspace(req, res);
-
-      if (!workspace) {
-        return;
-      }
-
-      const endpointId = parseEndpointId(
-        req.params.endpointId,
-        res
-      );
-
-      if (endpointId === null) {
-        return;
-      }
-
-      const endpoint =
-        await dependencies.repository.findByIdForWorkspace(
-          endpointId,
-          workspace.id
-        );
-
-      if (!endpoint) {
-        res.status(404).json({
-          error: "endpoint_not_found"
-        });
-
-        return;
-      }
-
-      res.status(200).json({
-        endpoint
-      });
-    } catch (error) {
-      next(error);
-    }
-  });
 
   // ---------------------------------------------------------------------------
   // GET /api/workspaces/:workspaceId/endpoints/:endpointId/deployment-sources

@@ -39,6 +39,10 @@ import {
 } from "../middleware/require-auth.js";
 
 import {
+  redirectBrowserOutcome
+} from "../middleware/redirect-browser-outcome.js";
+
+import {
   requireWorkspaceMember
 } from "../middleware/require-workspace-member.js";
 
@@ -109,6 +113,7 @@ export interface GithubAppRouterDependencies {
     GithubAppRepositorySyncService,
     | "synchronizeInstallation"
     | "getWorkspaceCatalog"
+    | "recordInstallationState"
     | "listRepositoryWorkflows"
   >;
 }
@@ -691,6 +696,7 @@ export function createGithubAppRouter(
 
   router.get(
     "/github-app/setup",
+    redirectBrowserOutcome,
     requireAuth,
     async (
       req: Request,
@@ -804,6 +810,7 @@ export function createGithubAppRouter(
 
   router.get(
     "/github-app/oauth/callback",
+    redirectBrowserOutcome,
     requireAuth,
     async (
       req: Request,

@@ -19,6 +19,10 @@ import type {
 } from "./db/workspace-endpoint-repository.js";
 
 import type {
+  DrizzleWorkspaceRepository
+} from "./db/workspace-repository.js";
+
+import type {
   DrizzleIncidentInvestigationRepository
 } from "./db/incident-investigation-repository.js";
 
@@ -39,6 +43,10 @@ import {
 } from "./routes/workspace-endpoints.js";
 
 import {
+  createWorkspacesRouter
+} from "./routes/workspaces.js";
+
+import {
   createGithubAppRouter,
   type GithubAppRouterDependencies
 } from "./routes/github-app.js";
@@ -55,6 +63,8 @@ export interface AppDependencies {
   incidentInvestigationRepository?: DrizzleIncidentInvestigationRepository;
 
   workspaceEndpointRepository?: DrizzleWorkspaceEndpointRepository;
+
+  workspaceRepository?: DrizzleWorkspaceRepository;
 
   githubWebhookInstallationAuthorization?: boolean;
 
@@ -129,8 +139,13 @@ if (
       secret: dependencies.githubWebhookSecret,
       events: dependencies.eventRepository,
       requireInstallationAuthorization:
-        dependencies.githubWebhookInstallationAuthorization ?? false
-
+        dependencies.githubWebhookInstallationAuthorization ?? false,
+      ...(dependencies.githubApp
+        ? {
+            installations:
+              dependencies.githubApp.repositorySyncService
+          }
+        : {})
     })
   );
 
@@ -168,6 +183,20 @@ if (
           }
         });
       }
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Workspaces of the authenticated user
+  // ---------------------------------------------------------------------------
+
+  if (authInstance && dependencies.workspaceRepository) {
+    app.use(
+      "/api/workspaces",
+      createWorkspacesRouter({
+        auth: authInstance,
+        repository: dependencies.workspaceRepository
+      })
     );
   }
 

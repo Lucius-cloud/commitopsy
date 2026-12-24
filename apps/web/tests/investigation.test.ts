@@ -1,0 +1,225 @@
+import { describe, expect, it } from "vitest";
+
+import { investigationSchema, type Investigation } from "../src/api/contracts";
+import {
+  associatedKeys,
+  buildAxis,
+  buildConnectors,
+  buildRows,
+  limitRows,
+  sourceAtFailure
+} from "../src/pages/investigation/model";
+import {
+  describeExclusion,
+  describeGaps,
+  timingFinding,
+  workflowFinding
+} from "../src/pages/investigation/wording";
+import { duration } from "../src/ui/time";
+import {
+  at,
+  deploymentStatus,
+  investigation,
+  linkedDeployment,
+  run
+} from "./fixtures";
+
+const parse = (value: unknown): Investigation =>
+  investigationSchema.parse({ investigation: value }).investigation;
+
+const withRuns = (runs: unknown[], over = {}) => {
+  const value = investigation(over);
+  Object.assign(value.workflowEvidence, { runs });
+  return parse(value);
+};
+
+const keys = (value: Investigation) => buildRows(value).map(({ key }) => key);
+
+describe("rows", () => {
+  it("puts a deployment below the run it is linked to, whatever its time", () => {
+    const value = withRuns([
+      run({ runId: "2", startedAt: at(-6), deployments: [] }),
+      run({ deployments: [linkedDeployment({ createdAt: at(-4) })] })
+    ]);
+
+    expect(keys(value)).toEqual(["run-5001-1", "deployment-7001", "run-2-1"]);
+  });
+
+  it("merges statuses and links of one deployment", () => {
+    const rows = buildRows(
+      withRuns([run()], {
+        deploymentStatuses: [
+          deploymentStatus({ id: 1, state: "in_progress", occurredAt: at(-4) }),
+          deploymentStatus({ id: 2 })
+        ]
+      })
+    );
+
+    expect(rows[1]).toMatchObject({
+      start: Date.parse(at(-5)),
+      end: Date.parse(at(-3.5)),
+      statuses: [{ id: 1 }, { id: 2 }],
+      links: [{ runKey: "run-5001-1" }]
+    });
+  });
+
+  it("keeps undated deployments, last, and skips events without an ID", () => {
+    const value = withRuns([run({ deployments: [] })], {
+      deploymentStatuses: [
+        deploymentStatus({ occurredAt: null, deploymentCreatedAt: null }),
+        deploymentStatus({ id: 32, deploymentId: null })
+      ]
+    });
+
+    expect(keys(value)).toEqual(["run-5001-1", "deployment-7001"]);
+    expect(describeGaps(value)).toEqual([
+      expect.stringMatching(/^2 deployment events have no time or ID/)
+    ]);
+  });
+
+  it("never hides associated evidence when shortening the list", () => {
+    const value = withRuns(
+      Array.from({ length: 12 }, (_, index) =>
+        run({
+          runId: String(index),
+          startedAt: at(index - 14),
+          deployments: []
+        })
+      ),
+      { deploymentStatuses: [] }
+    );
+    const shown = limitRows(buildRows(value), new Set(["run-0-1"]), 3);
+
+    expect(shown.map(({ key }) => key)).toEqual([
+      "run-0-1",
+      "run-9-1",
+      "run-10-1",
+      "run-11-1"
+    ]);
+  });
+});
+
+describe("axis", () => {
+  it("covers the correlation window and cuts long incidents short", () => {
+    const value = parse(investigation());
+    const long = buildAxis(value, 0);
+
+    expect(long.start).toBe(Date.parse(at(-15)));
+    expect(long.end).toBe(Date.parse(at(7.5)));
+    expect(long.continues).toBe(true);
+    expect(long.position(0)).toBe(0);
+    expect(long.position(long.failure)).toBeCloseTo(66.67, 1);
+  });
+
+  it("uses the current time for an open incident", () => {
+    const value = investigation();
+    Object.assign(value.incident, { status: "open", resolvedAt: null });
+
+    const axis = buildAxis(parse(value), Date.parse(at(4)));
+    expect(axis.end).toBe(Date.parse(at(4)));
+    expect(axis.continues).toBe(false);
+  });
+});
+
+describe("connectors", () => {
+  const connectors = (value: Investigation) =>
+    buildConnectors(buildRows(value), buildAxis(value, 0));
+
+  it("is exact only when GitHub named the run", () => {
+    expect(connectors(withRuns([run()]))).toEqual([
+      { from: 0, to: 1, at: Date.parse(at(-5)), exact: true }
+    ]);
+    expect(
+      connectors(
+        withRuns([
+          run({ deployments: [linkedDeployment({ basis: "same_commit" })] })
+        ])
+      )
+    ).toMatchObject([{ exact: false }]);
+  });
+
+  it("draws nothing without a recorded creation time", () => {
+    expect(
+      connectors(
+        withRuns([run({ deployments: [linkedDeployment({ createdAt: null })] })], {
+          deploymentStatuses: []
+        })
+      )
+    ).toEqual([]);
+  });
+});
+
+it("marks only what the API associated", () => {
+  expect(associatedKeys(parse(investigation()))).toEqual(
+    new Set(["run-5001-1", "deployment-7001"])
+  );
+});
+
+it("uses the deployment source in effect when the failure began", () => {
+  const [source] = investigation().deploymentSources;
+  const value = parse(
+    investigation({
+      deploymentSources: [
+        { ...source, id: 1, retiredAt: at(-60) },
+        { ...source, id: 2, createdAt: at(-60), retiredAt: at(5) },
+        { ...source, id: 3, createdAt: at(5) }
+      ]
+    })
+  );
+
+  expect(sourceAtFailure(value)?.id).toBe(2);
+});
+
+describe("wording", () => {
+  const all = (value: Investigation) =>
+    [timingFinding(value), workflowFinding(value)]
+      .map(({ strength, text }) => `${strength} ${text}`)
+      .join(" ");
+
+  it.each([
+    "deployment_linked",
+    "commit_associated",
+    "run_observed",
+    "ambiguous",
+    "insufficient_evidence",
+    "unmatched"
+  ])("never claims a cause for %s", (outcome) => {
+    const value = investigation();
+    Object.assign(value.workflowEvidence, { association: { outcome } });
+
+    expect(all(parse(value))).not.toMatch(/caus|because of|broke|led to|due to/i);
+  });
+
+  it("shows a reason it does not know yet instead of failing", () => {
+    const value = investigation({
+      correlation: { outcome: "ambiguous", reason: "brand_new_reason" }
+    });
+
+    expect(timingFinding(parse(value))).toEqual({
+      strength: "Unclear",
+      text: "Reported as “brand new reason”."
+    });
+  });
+
+  it("agrees in number", () => {
+    const reason = "unverified_provenance";
+
+    expect(
+      describeExclusion({ evidence: "push", reason, eventCount: 1 })
+    ).toBe("1 push arrived without verified GitHub access.");
+    expect(
+      describeExclusion({ evidence: "push", reason, eventCount: 2 })
+    ).toBe("2 pushes arrived without verified GitHub access.");
+  });
+});
+
+it.each([
+  [0, "0 sec"],
+  [59_000, "59 sec"],
+  [720_000, "12 min"],
+  [3_725_000, "1 hr 2 min"],
+  [2 * 86_400_000 + 3_600_000, "2 days 1 hr"],
+  [86_400_000 + 5_000, "1 day"]
+])("writes %d ms as %s", (milliseconds, text) => {
+  expect(duration(milliseconds)).toBe(text);
+});
