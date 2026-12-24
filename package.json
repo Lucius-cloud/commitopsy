@@ -7,20 +7,24 @@
     "node": ">=22"
   },
   "workspaces": [
-    "apps/api"
+    "apps/api",
+    "apps/web"
   ],
   "overrides": {
     "body-parser": "2.4.0",
     "qs": "6.17.2"
   },
   "scripts": {
-    "dev": "npm run dev --workspace @commitopsy/api",
-    "build": "npm run build --workspace @commitopsy/api",
-    "typecheck": "npm run typecheck --workspace @commitopsy/api",
-    "test": "npm run test --workspace @commitopsy/api",
-    "test:watch": "npm run test:watch --workspace @commitopsy/api",
+    "dev": "node scripts/dev.mjs",
+    "build": "npm run build --workspaces",
+    "typecheck": "npm run typecheck --workspaces",
+    "test": "npm run test --workspaces",
     "test:integration": "npm run test:integration --workspace @commitopsy/api",
     "db:generate": "npm run db:generate --workspace @commitopsy/api",
-    "db:migrate": "npm run db:migrate --workspace @commitopsy/api"
+    "db:migrate": "npm run db:migrate --workspace @commitopsy/api",
+    "dev:api": "npm run dev --workspace @commitopsy/api",
+    "dev:web": "npm run dev --workspace @commitopsy/web",
+    "test:e2e": "npm run test:e2e --workspace @commitopsy/web",
+    "test:watch": "npm run test:watch --workspace @commitopsy/api"
   }
 }

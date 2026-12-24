@@ -1,7 +1,11 @@
 
 import "dotenv/config";
 
-import { randomUUID, generateKeyPairSync } from "node:crypto";
+import {
+  createHmac,
+  generateKeyPairSync,
+  randomUUID
+} from "node:crypto";
 
 import {
   afterAll,
@@ -61,6 +65,14 @@ import {
 import {
   GithubAppRepositorySyncService
 } from "../../src/github/github-app-repository-sync-service.js";
+
+import {
+  DrizzleGithubEventRepository
+} from "../../src/db/event-repository.js";
+
+import {
+  createGithubWebhookRouter
+} from "../../src/webhooks/github-router.js";
 
 import type {
   GithubAppInstallation,
@@ -175,6 +187,10 @@ let repositorySnapshot: GithubAppRepository[] = [];
 
 let repositoryApiFailure = false;
 
+let installationRemoved = false;
+
+let installationSuspendedAt: string | null = null;
+
 let workflowSnapshot: Array<{
   id: number;
   name: string;
@@ -244,6 +260,23 @@ const installationApiFetch: typeof fetch = async (
         Date.now() + 60 * 60 * 1000
       ).toISOString()
     });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Installation state
+  // ---------------------------------------------------------------------------
+
+  const stateRequest =
+    /^\/app\/installations\/([1-9]\d{0,29})$/.exec(url.pathname);
+
+  if (init?.method === "GET" && stateRequest) {
+    return installationRemoved
+      ? jsonResponse({ message: "Not Found" }, 404)
+      : jsonResponse({
+          id: stateRequest[1],
+          repository_selection: "all",
+          suspended_at: installationSuspendedAt
+        });
   }
 
   // ---------------------------------------------------------------------------
@@ -339,6 +372,42 @@ app.use(
     repositorySyncService
   })
 );
+
+// The webhook router reads the raw body, so it has an application of its own.
+const webhookSecret =
+  "integration-test-secret-with-32-characters";
+
+const webhookApp = express();
+
+webhookApp.use(
+  createGithubWebhookRouter({
+    secret: webhookSecret,
+    events: new DrizzleGithubEventRepository(db),
+    requireInstallationAuthorization: true,
+    installations: repositorySyncService
+  })
+);
+
+function sendInstallationEvent(
+  action: string,
+  installation: Record<string, unknown>,
+  secret = webhookSecret
+) {
+  const body = JSON.stringify({ action, installation });
+
+  return request(webhookApp)
+    .post("/github")
+    .set("Content-Type", "application/json")
+    .set("X-GitHub-Event", "installation")
+    .set("X-GitHub-Delivery", randomUUID())
+    .set(
+      "X-Hub-Signature-256",
+      `sha256=${
+        createHmac("sha256", secret).update(body).digest("hex")
+      }`
+    )
+    .send(body);
+}
 
 // -----------------------------------------------------------------------------
 // Test fixtures
@@ -785,6 +854,8 @@ describe("GitHub App HTTP integration", () => {
 
     repositorySnapshot = [];
     repositoryApiFailure = false;
+    installationRemoved = false;
+    installationSuspendedAt = null;
 
     workflowSnapshot = [];
     workflowApiFailure = false;
@@ -1272,6 +1343,158 @@ describe("GitHub App HTTP integration", () => {
     expect(
       afterRetry[0]?.repositorySyncGeneration
     ).toBe(2);
+  });
+
+  // ---------------------------------------------------------------------------
+  // Changes made on GitHub after connecting
+  // ---------------------------------------------------------------------------
+
+  describe("installation state", () => {
+    const suspendedAt = "2026-12-21T09:00:00Z";
+
+    async function connect() {
+      const owner = await createActor();
+      const installation = makeInstallation();
+
+      await connectInstallation(owner, installation, [
+        makeRepository(2101)
+      ]);
+
+      return { owner, installation };
+    }
+
+    const refresh = (owner: TestActor, installationId: string) =>
+      request(app)
+        .post(repositorySyncPath(owner.workspaceId))
+        .set("Cookie", owner.cookie)
+        .send({ installationId });
+
+    it("follows signed suspend, unsuspend and deleted events", async () => {
+      const { installation } = await connect();
+      const { installation: other } = await connect();
+
+      const suspended = await sendInstallationEvent("suspend", {
+        id: installation.id,
+        suspended_at: suspendedAt
+      });
+
+      expect(suspended.status).toBe(202);
+      expect(suspended.body.ignored).toBeUndefined();
+      expect(await findInstallation(installation.id)).toMatchObject([
+        { status: "suspended", suspendedAt: new Date(suspendedAt) }
+      ]);
+
+      await sendInstallationEvent("unsuspend", {
+        id: installation.id,
+        suspended_at: null
+      });
+      expect(await findInstallation(installation.id)).toMatchObject([
+        { status: "active", suspendedAt: null }
+      ]);
+
+      await sendInstallationEvent("deleted", { id: installation.id });
+      expect(await findInstallation(installation.id)).toMatchObject([
+        { status: "removed", removedAt: expect.any(Date) }
+      ]);
+
+      // Removal is final, whatever arrives late.
+      const late = await sendInstallationEvent("unsuspend", {
+        id: installation.id
+      });
+
+      expect(late.body.ignored).toBe(true);
+      expect(await findInstallation(installation.id)).toMatchObject([
+        { status: "removed" }
+      ]);
+
+      expect(await findInstallation(other.id)).toMatchObject([
+        { status: "active" }
+      ]);
+    });
+
+    it("rejects forged and malformed events, and links nothing", async () => {
+      const { installation } = await connect();
+      const unknownId = nextGithubId();
+
+      const forged = await sendInstallationEvent(
+        "deleted",
+        { id: installation.id },
+        "another-secret-with-at-least-32-characters"
+      );
+      const malformed = await sendInstallationEvent("suspend", {
+        id: installation.id,
+        suspended_at: null
+      });
+      const unknown = await sendInstallationEvent("deleted", {
+        id: unknownId
+      });
+      const created = await sendInstallationEvent("created", {
+        id: unknownId
+      });
+
+      expect(forged.status).toBe(401);
+      expect(malformed.status).toBe(400);
+      expect(unknown.body.ignored).toBe(true);
+      expect(created.body.reason).toBe("unsupported_event");
+
+      expect(await findInstallation(unknownId)).toHaveLength(0);
+      expect(await findInstallation(installation.id)).toMatchObject([
+        { status: "active" }
+      ]);
+    });
+
+    it("lets an account be connected again after an uninstall", async () => {
+      const { owner, installation } = await connect();
+      const reinstalled = makeInstallation({
+        accountId: installation.account.id
+      });
+
+      const refused = await connectInstallation(owner, reinstalled, []);
+
+      expect(refused.body.error).toBe("github_installation_conflict");
+
+      await sendInstallationEvent("deleted", { id: installation.id });
+
+      const accepted = await connectInstallation(owner, reinstalled, []);
+
+      expect(accepted.body.status).toBe("connected");
+      expect(await findInstallation(installation.id)).toMatchObject([
+        { status: "removed" }
+      ]);
+      expect(await findInstallation(reinstalled.id)).toMatchObject([
+        { status: "active" }
+      ]);
+    });
+
+    it("corrects the state on refresh when an event was missed", async () => {
+      const { owner, installation } = await connect();
+
+      installationSuspendedAt = suspendedAt;
+
+      const whileSuspended = await refresh(owner, installation.id);
+
+      expect(whileSuspended.status).toBe(409);
+      expect(whileSuspended.body.error).toBe(
+        "github_installation_not_active"
+      );
+      expect(await findInstallation(installation.id)).toMatchObject([
+        { status: "suspended" }
+      ]);
+
+      installationSuspendedAt = null;
+
+      expect((await refresh(owner, installation.id)).status).toBe(200);
+      expect(await findInstallation(installation.id)).toMatchObject([
+        { status: "active", repositorySelection: "all" }
+      ]);
+
+      installationRemoved = true;
+
+      expect((await refresh(owner, installation.id)).status).toBe(409);
+      expect(await findInstallation(installation.id)).toMatchObject([
+        { status: "removed" }
+      ]);
+    });
   });
 
   // ---------------------------------------------------------------------------
@@ -1796,6 +2019,19 @@ describe("GitHub App HTTP integration", () => {
   // ---------------------------------------------------------------------------
   // Callback input validation
   // ---------------------------------------------------------------------------
+
+  it("returns browsers to the app when their session has expired", async () => {
+    for (const path of ["setup", "oauth/callback"]) {
+      const response = await request(app)
+        .get(`/api/github-app/${path}`)
+        .set("Accept", "text/html");
+
+      expect(response.status).toBe(303);
+      expect(response.headers.location).toBe(
+        "/github/connection?error=unauthorized"
+      );
+    }
+  });
 
   it("rejects malformed GitHub setup callback parameters", async () => {
     const owner = await createActor();

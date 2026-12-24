@@ -1,0 +1,154 @@
+@import "tailwindcss";
+@import "@fontsource-variable/atkinson-hyperlegible-next";
+@import "@fontsource-variable/atkinson-hyperlegible-mono";
+
+/*
+ * Two hues carry meaning and nothing else uses them:
+ * - fail: an observed failure.
+ * - trail: evidence, and the actions a person can take.
+ *
+ * Healthy and uncertain states stay neutral. Certainty is shown by line
+ * style and words, because an amber was indistinguishable from the red for
+ * people with red-green colour blindness.
+ */
+:root {
+  color-scheme: light;
+  --surface: #eef2f1;
+  --raised: #fafcfb;
+  --hover: #e1e8e6;
+  --line: #c5d0cd;
+  --line-strong: #768a87;
+  --ink: #14272a;
+  --ink-soft: #4f6265;
+  --fail: #c8321f;
+  --trail: #3d4fd1;
+  --trail-hover: #3040b4;
+  --on-trail: #ffffff;
+  --backdrop: rgb(20 39 42 / 0.45);
+  --shadow: 0 8px 24px rgb(20 39 42 / 0.14);
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+  --surface: #0b1615;
+  --raised: #13221f;
+  --hover: #1c302c;
+  --line: #28403b;
+  --line-strong: #6f8984;
+  --ink: #e6eeec;
+  --ink-soft: #9db0ad;
+  --fail: #f07a68;
+  --trail: #8d9af5;
+  --trail-hover: #a5b0f8;
+  --on-trail: #0b1615;
+  --backdrop: rgb(0 0 0 / 0.6);
+  --shadow: 0 8px 24px rgb(0 0 0 / 0.4);
+}
+
+@theme inline {
+  --color-*: initial;
+  --color-surface: var(--surface);
+  --color-raised: var(--raised);
+  --color-hover: var(--hover);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-ink: var(--ink);
+  --color-ink-soft: var(--ink-soft);
+  --color-fail: var(--fail);
+  --color-trail: var(--trail);
+  --color-trail-hover: var(--trail-hover);
+  --color-on-trail: var(--on-trail);
+  --color-backdrop: var(--backdrop);
+  --shadow-float: var(--shadow);
+  /* Light from the trail above, falling on the example. */
+  --shadow-stage: 0 -30px 120px -40px color-mix(in srgb, var(--trail) 55%, transparent);
+}
+
+@theme {
+  --font-sans: "Atkinson Hyperlegible Next Variable", system-ui, sans-serif;
+  /* Only for commits, paths and URLs. */
+  --font-mono: "Atkinson Hyperlegible Mono Variable", ui-monospace, monospace;
+
+  --text-sm: 0.875rem;
+  --text-sm--line-height: 1.25rem;
+  --text-base: 1rem;
+  --text-base--line-height: 1.5rem;
+  --text-lg: 1.25rem;
+  --text-lg--line-height: 1.75rem;
+  --text-xl: 1.75rem;
+  --text-xl--line-height: 2.125rem;
+  --text-display: clamp(2.5rem, 1.6rem + 3.6vw, 4.25rem);
+  --text-display--line-height: 1.02;
+
+  --text-title: clamp(2rem, 1.5rem + 2vw, 3.25rem);
+  --text-title--line-height: 1.06;
+
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+@layer base {
+  body {
+    background: var(--surface);
+    color: var(--ink);
+    font-variant-numeric: tabular-nums;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--trail);
+    outline-offset: 2px;
+  }
+
+  h1,
+  h2 {
+    text-wrap: balance;
+  }
+}
+
+/* Uncovers the trail in the direction time runs. Plays once. */
+@utility trail-reveal {
+  animation: trail-reveal 900ms cubic-bezier(0.77, 0, 0.175, 1) backwards;
+
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+}
+
+@keyframes trail-reveal {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    clip-path: inset(0 0 0 0);
+  }
+}
+
+/* Landing page only: type as large as the screen allows. */
+@utility text-monument {
+  font-size: clamp(3.25rem, 13.5vw, 13rem);
+  font-weight: 800;
+  line-height: 0.9;
+  letter-spacing: -0.02em;
+  overflow-wrap: normal;
+}
+
+@utility late-arrival {
+  animation: late-arrival 400ms var(--ease-out) 2s backwards;
+}
+
+@keyframes late-arrival {
+  from {
+    opacity: 0;
+  }
+}
+
+/* Draws a line across the page as it scrolls into view. */
+@utility line-travel {
+  @supports (animation-timeline: view()) {
+    @media (prefers-reduced-motion: no-preference) {
+      animation: trail-reveal linear both;
+      animation-timeline: view();
+      animation-range: entry 0% cover 48%;
+    }
+  }
+}

@@ -7,7 +7,12 @@ import {
   vi
 } from "vitest";
 
+import express from "express";
 import request from "supertest";
+
+import {
+  redirectBrowserOutcome
+} from "../src/middleware/redirect-browser-outcome.js";
 
 import {
   createApp
@@ -154,4 +159,57 @@ describe("Application security middleware", () => {
     expect((await send(reserialized)).status).toBe(401);
     expect(saveOnce).toHaveBeenCalledTimes(1);
   });
+});
+
+describe("Browser outcomes of the GitHub connection callbacks", () => {
+  const app = express();
+
+  app.get("/callback", redirectBrowserOutcome, (req, res) => {
+    const body = JSON.parse(String(req.query.body));
+
+    res.status(body.error ? 400 : 200).json(body);
+  });
+
+  const open = (body: unknown, accept: string) =>
+    request(app)
+      .get("/callback")
+      .query({ body: JSON.stringify(body) })
+      .set("Accept", accept);
+
+  const browser = "text/html,application/xhtml+xml,*/*;q=0.8";
+
+  it.each([
+    [
+      { connected: true, status: "connected", installationId: "42" },
+      "/github/connection?status=connected"
+    ],
+    [
+      { status: "connected", repositorySync: { status: "pending" } },
+      "/github/connection?status=connected&sync=pending"
+    ],
+    [
+      { error: "unauthorized" },
+      "/github/connection?error=unauthorized"
+    ],
+    [
+      { error: "https://attacker.example" },
+      "/github/connection?error=github_connection_failed"
+    ]
+  ])("redirects browsers for %j", async (body, location) => {
+    const response = await open(body, browser);
+
+    expect(response.status).toBe(303);
+    expect(response.headers.location).toBe(location);
+    expect(response.headers.vary).toContain("Accept");
+  });
+
+  it.each(["application/json", "*/*"])(
+    "keeps JSON for clients accepting %s",
+    async (accept) => {
+      const response = await open({ error: "unauthorized" }, accept);
+
+      expect(response.status).toBe(400);
+      expect(response.body).toEqual({ error: "unauthorized" });
+    }
+  );
 });

@@ -25,6 +25,14 @@ const installationTokenResponseSchema = z.object({
   expires_at: z.string().min(1)
 });
 
+const installationSchema = z.object({
+  id: githubIdSchema,
+
+  repository_selection: z.enum(["all", "selected"]),
+
+  suspended_at: z.string().min(1).nullable().optional()
+}).passthrough();
+
 const repositorySchema = z.object({
   id: githubIdSchema,
 
@@ -111,6 +119,19 @@ export interface GithubAppRepository {
   githubUpdatedAt: string;
 }
 
+/** An installation's current state, as GitHub reports it. */
+export type GithubAppInstallationState =
+  | {
+      status: "active";
+      repositorySelection?: "all" | "selected";
+    }
+  | {
+      status: "suspended";
+      suspendedAt: Date;
+      repositorySelection?: "all" | "selected";
+    }
+  | { status: "removed" };
+
 export interface GithubAppWorkflow {
   id: string;
   name: string | null;
@@ -134,7 +155,8 @@ export type GithubAppInstallationClientErrorCode =
 
 export class GithubAppInstallationClientError extends Error {
   constructor(
-    public readonly code: GithubAppInstallationClientErrorCode
+    public readonly code: GithubAppInstallationClientErrorCode,
+    public readonly httpStatus?: number
   ) {
     super(code);
     this.name = "GithubAppInstallationClientError";
@@ -210,6 +232,7 @@ function validateGithubHtmlUrl(value: string): string {
  * 2. Exchanges the JWT for an installation access token.
  * 3. Retrieves every repository accessible to that installation.
  * 4. Retrieves GitHub Actions workflows for an accessible repository.
+ * 5. Reports whether the installation is active, suspended or removed.
  *
  * Neither the App JWT nor the installation access token is persisted.
  */
@@ -251,6 +274,64 @@ export class GithubAppInstallationClient {
         "github_app_configuration_invalid"
       );
     }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Installation state
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Asks GitHub for the current state of an installation.
+   *
+   * Only GitHub's own 404 means that it was removed. Every other failure
+   * leaves the state unknown and throws.
+   */
+  async getInstallationState(
+    installationId: string
+  ): Promise<GithubAppInstallationState> {
+    if (!/^[1-9]\d{0,29}$/.test(installationId)) {
+      throw new GithubAppInstallationClientError(
+        "github_app_configuration_invalid"
+      );
+    }
+
+    let payload: unknown;
+
+    try {
+      payload = await this.getApiJson(
+        `/app/installations/${installationId}`,
+        this.createAppJwt()
+      );
+    } catch (error) {
+      if (
+        error instanceof GithubAppInstallationClientError &&
+        error.httpStatus === 404
+      ) {
+        return { status: "removed" };
+      }
+
+      throw error;
+    }
+
+    const parsed = installationSchema.safeParse(payload);
+
+    if (!parsed.success || parsed.data.id !== installationId) {
+      throw new GithubAppInstallationClientError(
+        "github_api_response_invalid"
+      );
+    }
+
+    const repositorySelection = parsed.data.repository_selection;
+
+    return parsed.data.suspended_at
+      ? {
+          status: "suspended",
+          suspendedAt: new Date(
+            parseGithubTimestamp(parsed.data.suspended_at)
+          ),
+          repositorySelection
+        }
+      : { status: "active", repositorySelection };
   }
 
   // ---------------------------------------------------------------------------
@@ -736,7 +817,8 @@ export class GithubAppInstallationClient {
 
     if (!response.ok) {
       throw new GithubAppInstallationClientError(
-        "github_api_request_failed"
+        "github_api_request_failed",
+        response.status
       );
     }
 
