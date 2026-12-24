@@ -108,6 +108,59 @@ function createClient(
 // -----------------------------------------------------------------------------
 
 describe("GitHub App installation client", () => {
+  describe("installation state", () => {
+    const installation = {
+      id: 12345,
+      repository_selection: "selected",
+      suspended_at: null
+    };
+
+    it.each([
+      [
+        installation,
+        200,
+        { status: "active", repositorySelection: "selected" }
+      ],
+      [
+        {
+          ...installation,
+          suspended_at: "2026-12-20T12:00:00Z"
+        },
+        200,
+        {
+          status: "suspended",
+          suspendedAt: new Date("2026-12-20T12:00:00Z"),
+          repositorySelection: "selected"
+        }
+      ],
+      [{ message: "Not Found" }, 404, { status: "removed" }]
+    ])("reads the state GitHub reports (%#)", async (body, status, expected) => {
+      const client = createClient(async (input) => {
+        expect(String(input)).toBe(
+          "https://api.github.com/app/installations/12345"
+        );
+        return jsonResponse(body, status);
+      });
+
+      expect(await client.getInstallationState("12345")).toEqual(expected);
+    });
+
+    // A failure must never be mistaken for a removed installation.
+    it.each([
+      [{ message: "Bad credentials" }, 401],
+      [{ message: "Forbidden" }, 403],
+      [{ message: "Server error" }, 500],
+      [{ ...installation, id: 999 }, 200],
+      [{ id: 12345 }, 200]
+    ])("fails on any other answer (%#)", async (body, status) => {
+      const client = createClient(async () => jsonResponse(body, status));
+
+      await expect(
+        client.getInstallationState("12345")
+      ).rejects.toBeInstanceOf(GithubAppInstallationClientError);
+    });
+  });
+
   // ---------------------------------------------------------------------------
   // JWT signing and installation token
   // ---------------------------------------------------------------------------

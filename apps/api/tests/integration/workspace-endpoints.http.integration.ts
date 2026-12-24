@@ -34,6 +34,10 @@ import {
 } from "../../src/db/schema.js";
 
 import {
+  DrizzleWorkspaceRepository
+} from "../../src/db/workspace-repository.js";
+
+import {
   DrizzleWorkspaceEndpointRepository
 } from "../../src/db/workspace-endpoint-repository.js";
 
@@ -169,24 +173,30 @@ const disabledWorkflow = makeWorkflow(
   "disabled_manually"
 );
 
-const app = express();
+function createTestApp() {
+  const testApp = express();
 
-app.use(
-  express.json({
-    limit: "100kb"
-  })
-);
+  testApp.use(
+    express.json({
+      limit: "100kb"
+    })
+  );
 
-app.use(
-  "/api/workspaces/:workspaceId/endpoints",
-  createWorkspaceEndpointsRouter({
-    auth: testAuth as unknown as
-      typeof import("../../src/auth.js").auth,
+  testApp.use(
+    "/api/workspaces/:workspaceId/endpoints",
+    createWorkspaceEndpointsRouter({
+      auth: testAuth as unknown as
+        typeof import("../../src/auth.js").auth,
 
-    repository: endpointRepository,
-    workflowDiscovery
-  })
-);
+      repository: endpointRepository,
+      workflowDiscovery
+    })
+  );
+
+  return testApp;
+}
+
+const app = createTestApp();
 
 // -----------------------------------------------------------------------------
 // Test fixtures
@@ -1035,8 +1045,75 @@ describe(
     );
 
     // =========================================================================
+    // Workspace discovery
+    // =========================================================================
+
+    it(
+      "lists only the authenticated user's workspaces with their role",
+      async () => {
+        const workspaceApp = createApp({
+          githubWebhookSecret: "integration-test-webhook-secret",
+          eventRepository: {},
+          auth: testAuth,
+          workspaceEndpointRepository: endpointRepository,
+          workspaceRepository: new DrizzleWorkspaceRepository(db)
+        } as unknown as AppDependencies);
+
+        const list = (cookie: string) =>
+          request(workspaceApp)
+            .get("/api/workspaces")
+            .set("Cookie", cookie);
+
+        const owner = await list(ownerACookie);
+        const member = await list(memberACookie);
+        const unauthenticated = await request(workspaceApp)
+          .get("/api/workspaces");
+
+        expect(owner.status).toBe(200);
+        expect(owner.body).toEqual({
+          workspaces: [
+            {
+              id: workspaceAId,
+              name: expect.stringContaining("Workspace A"),
+              role: "owner",
+              isPersonal: true
+            }
+          ]
+        });
+
+        expect(member.body.workspaces).toEqual([
+          expect.objectContaining({
+            id: workspaceAId,
+            role: "member",
+            isPersonal: false
+          })
+        ]);
+
+        expect(unauthenticated.status).toBe(401);
+      }
+    );
+
+    // =========================================================================
     // Health-check history: authentication and authorization
     // =========================================================================
+
+    it(
+      "serves health history before any endpoint detail request",
+      async () => {
+        // A new application, so no earlier request can affect its routes.
+        const response = await request(createTestApp())
+          .get(
+            endpointHealthHistoryPath(
+              workspaceAId,
+              endpointAId
+            )
+          )
+          .set("Cookie", memberACookie);
+
+        expect(response.status).toBe(200);
+        expect(response.body.healthChecks).toHaveLength(3);
+      }
+    );
 
     it(
       "rejects unauthenticated health-history requests",
@@ -1344,6 +1421,47 @@ describe(
         testEndpointIds.push(
           response.body.endpoint.id
         );
+      }
+    );
+
+    it(
+      "rejects an address the workspace already monitors",
+      async () => {
+        const create = (
+          workspaceId: string,
+          cookie: string
+        ) =>
+          request(app)
+            .post(workspaceEndpointsPath(workspaceId))
+            .set("Cookie", cookie)
+            .send({
+              name: "Duplicate address",
+
+              url: "https://example.com/duplicate",
+
+              intervalSeconds: 60
+            });
+
+        const first = await create(workspaceAId, ownerACookie);
+
+        expect(first.status).toBe(201);
+
+        testEndpointIds.push(first.body.endpoint.id);
+
+        const second = await create(workspaceAId, ownerACookie);
+
+        expect(second.status).toBe(409);
+
+        expect(second.body).toEqual({
+          error: "endpoint_already_exists"
+        });
+
+        // Another workspace may monitor the same address.
+        const other = await create(workspaceBId, ownerBCookie);
+
+        expect(other.status).toBe(201);
+
+        testEndpointIds.push(other.body.endpoint.id);
       }
     );
 

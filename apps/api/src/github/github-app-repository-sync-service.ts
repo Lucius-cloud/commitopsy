@@ -5,6 +5,7 @@ import {
 } from "./github-app-installation-client.js";
 
 import type {
+  GithubAppInstallationState,
   GithubAppWorkflow
 } from "./github-app-installation-client.js";
 
@@ -74,6 +75,9 @@ export class GithubAppRepositorySyncService {
    * The external GitHub installation ID is resolved against workspace
    * ownership before any synchronization attempt begins.
    *
+   * GitHub is asked for the installation's state first, because a missed
+   * webhook would otherwise leave the recorded state wrong for good.
+   *
    * Provider failures do not remove existing repository records.
    * A failed sync can safely be retried.
    */
@@ -93,7 +97,34 @@ export class GithubAppRepositorySyncService {
       };
     }
 
-    if (installation.status !== "active") {
+    if (installation.status === "removed") {
+      return {
+        status: "installation_not_active"
+      };
+    }
+
+    let state: GithubAppInstallationState;
+
+    try {
+      state = await this.client.getInstallationState(
+        installation.installationId
+      );
+    } catch (error) {
+      if (error instanceof GithubAppInstallationClientError) {
+        return {
+          status: "github_sync_failed"
+        };
+      }
+
+      throw error;
+    }
+
+    await this.recordInstallationState(
+      installation.installationId,
+      state
+    );
+
+    if (state.status !== "active") {
       return {
         status: "installation_not_active"
       };
@@ -140,6 +171,22 @@ export class GithubAppRepositorySyncService {
       generation: completed.generation,
       repositoryCount: completed.repositoryCount
     };
+  }
+
+  /**
+   * Records an installation state that GitHub reported.
+   *
+   * The caller must have verified that it came from GitHub. Returns false
+   * when no current installation has this ID.
+   */
+  async recordInstallationState(
+    githubInstallationId: string,
+    state: GithubAppInstallationState
+  ): Promise<boolean> {
+    return this.repository.updateInstallationState(
+      githubInstallationId,
+      state
+    );
   }
 
   /**
@@ -251,7 +298,8 @@ export class GithubAppRepositorySyncService {
    * integrity but are excluded from the currently accessible catalogue.
    *
    * Suspended installations retain their previously synchronized
-   * repository snapshot for visibility, but cannot be synchronized.
+   * repository snapshot for visibility, but cannot be synchronized
+   * until GitHub reports them active again.
    */
   async getWorkspaceCatalog(workspaceId: string) {
     const installations =

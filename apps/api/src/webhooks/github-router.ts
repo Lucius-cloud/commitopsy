@@ -15,6 +15,10 @@ import type {
   GithubEventRepository
 } from "../db/event-repository.js";
 
+import type {
+  GithubAppRepositorySyncService
+} from "../github/github-app-repository-sync-service.js";
+
 import {
   InvalidGithubPayloadError,
   normalizeGithubEvent
@@ -53,6 +57,30 @@ const githubAppInstallationPayloadSchema = z.object({
   }).passthrough()
 }).passthrough();
 
+// GitHub sends installation events to every App without a subscription.
+const installationEventSchema = z.discriminatedUnion("action", [
+  z.object({
+    action: z.literal("suspend"),
+    installation: z.object({
+      id: githubInstallationIdSchema,
+      suspended_at: z.iso.datetime({ offset: true })
+        .transform((value) => new Date(value))
+    })
+  }),
+  z.object({
+    action: z.enum(["unsuspend", "deleted"]),
+    installation: z.object({
+      id: githubInstallationIdSchema
+    })
+  })
+]);
+
+const installationStateActions = new Set<unknown>([
+  "suspend",
+  "unsuspend",
+  "deleted"
+]);
+
 // -----------------------------------------------------------------------------
 // Dependencies
 // -----------------------------------------------------------------------------
@@ -69,6 +97,16 @@ export interface GithubWebhookDependencies {
    * integration has not been configured.
    */
   requireInstallationAuthorization?: boolean;
+
+  /**
+   * Records suspended, restored and uninstalled installations.
+   *
+   * Available when the GitHub App is configured.
+   */
+  installations?: Pick<
+    GithubAppRepositorySyncService,
+    "recordInstallationState"
+  >;
 }
 
 // -----------------------------------------------------------------------------
@@ -174,6 +212,55 @@ export function createGithubWebhookRouter(
         } catch {
           res.status(400).json({
             error: "invalid_json_payload"
+          });
+
+          return;
+        }
+
+        // ---------------------------------------------------------------------
+        // Record installation state changes. They are not evidence.
+        //
+        // Connecting is not handled here: only the verified callback may link
+        // an installation to a workspace.
+        // ---------------------------------------------------------------------
+
+        if (
+          eventName === "installation" &&
+          dependencies.installations &&
+          installationStateActions.has(
+            (payload as { action?: unknown } | null)?.action
+          )
+        ) {
+          const { action, installation } =
+            installationEventSchema.parse(payload);
+
+          const recorded =
+            await dependencies.installations
+              .recordInstallationState(
+                installation.id,
+                action === "suspend"
+                  ? {
+                      status: "suspended",
+                      suspendedAt: installation.suspended_at
+                    }
+                  : {
+                      status:
+                        action === "deleted"
+                          ? "removed"
+                          : "active"
+                    }
+              );
+
+          res.status(202).json({
+            received: true,
+            ...(recorded
+              ? { eventName }
+              : {
+                  ignored: true,
+                  reason:
+                    "installation_or_repository_not_authorized"
+                }),
+            deliveryId: deliveryId.data
           });
 
           return;

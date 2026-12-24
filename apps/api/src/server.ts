@@ -16,6 +16,10 @@ import {
 
 
 import {
+  DrizzleWorkspaceRepository
+} from "./db/workspace-repository.js";
+
+import {
   DrizzleIncidentInvestigationRepository
 } from "./db/incident-investigation-repository.js";
 
@@ -70,6 +74,9 @@ async function main() {
 
   const workspaceEndpointRepository =
     new DrizzleWorkspaceEndpointRepository(db);
+
+  const workspaceRepository =
+    new DrizzleWorkspaceRepository(db);
 
   const healthCheckRepository =
     new DrizzleHealthCheckRepository(db);
@@ -155,6 +162,7 @@ async function main() {
     incidentInvestigationRepository,
     auth,
     workspaceEndpointRepository,
+    workspaceRepository,
     githubWebhookInstallationAuthorization: githubAppConfigured,
 
     // With exactOptionalPropertyTypes enabled, omit the property

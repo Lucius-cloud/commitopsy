@@ -1,4 +1,5 @@
 
+import { DrizzleQueryError } from "drizzle-orm/errors";
 import { z } from "zod";
 
 import {
@@ -74,17 +75,16 @@ type EndpointUrlValidator = (
 function isDuplicateWorkspaceUrlError(
   error: unknown
 ): boolean {
-  if (typeof error !== "object" || error === null) {
-    return false;
-  }
-
-  const databaseError = error as {
+  // Drizzle wraps the PostgreSQL error, which carries these fields.
+  const databaseError = (
+    error instanceof DrizzleQueryError ? error.cause : error
+  ) as {
     code?: unknown;
     constraint?: unknown;
-  };
+  } | null | undefined;
 
   return (
-    databaseError.code === "23505" &&
+    databaseError?.code === "23505" &&
     databaseError.constraint ===
       "monitored_endpoints_workspace_url_uq"
   );

@@ -5,6 +5,7 @@ import {
   eq,
   isNull,
   lt,
+  ne,
   sql
 } from "drizzle-orm";
 
@@ -20,6 +21,7 @@ import {
 } from "./schema.js";
 
 import type {
+  GithubAppInstallationState,
   GithubAppRepository
 } from "../github/github-app-installation-client.js";
 
@@ -95,6 +97,11 @@ export interface GithubAppRepositorySyncRepository {
     installationId: string;
     status: "active" | "suspended" | "removed";
   } | null>;
+
+  updateInstallationState(
+    githubInstallationId: string,
+    state: GithubAppInstallationState
+  ): Promise<boolean>;
 
   listInstallationsForWorkspace(
     workspaceId: string
@@ -426,6 +433,58 @@ export class DrizzleGithubAppRepositorySyncRepository
       .orderBy(
         asc(githubAppRepositories.fullName)
       );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Installation state
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Records an installation state reported by GitHub.
+   *
+   * Removal is final, as GitHub never reuses an installation ID. A removed
+   * record keeps its evidence and frees its account to be connected again.
+   *
+   * Returns false when no current installation has this ID.
+   */
+  async updateInstallationState(
+    githubInstallationId: string,
+    state: GithubAppInstallationState
+  ): Promise<boolean> {
+    const now = new Date();
+
+    const updated = await this.db
+      .update(githubAppInstallations)
+      .set({
+        status: state.status,
+        updatedAt: now,
+        ...(state.status === "removed"
+          ? { removedAt: now }
+          : {
+              suspendedAt:
+                state.status === "suspended"
+                  ? state.suspendedAt
+                  : null,
+              ...(state.repositorySelection
+                ? {
+                    repositorySelection:
+                      state.repositorySelection
+                  }
+                : {})
+            })
+      })
+      .where(
+        and(
+          eq(
+            githubAppInstallations.installationId,
+            githubInstallationId
+          ),
+          ne(githubAppInstallations.status, "removed")
+        )
+      )
+      .returning({ id: githubAppInstallations.id });
+
+    return updated.length === 1;
   }
 
   // ---------------------------------------------------------------------------
