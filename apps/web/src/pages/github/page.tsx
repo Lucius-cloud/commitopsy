@@ -1,4 +1,9 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  useMutation,
+  useQueries,
+  useQuery,
+  useQueryClient
+} from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ExternalLink } from "lucide-react";
 import clsx from "clsx";
@@ -23,6 +28,8 @@ import { Fact, Facts } from "../../ui/facts";
 import { Field, inputClass } from "../../ui/field";
 import { PageHeader, panelClass, panelInset, rowsClass } from "../../ui/page";
 import { dateTime } from "../../ui/time";
+import { sourceStage } from "../../stage/model";
+import { Stage } from "../../stage/stage";
 import { ConnectButton } from "./connect-button";
 import {
   describeStatus,
@@ -39,19 +46,24 @@ export function GithubPage({ workspace }: { workspace: Workspace }) {
   const installations = query.data;
 
   return (
-    <div className="py-10 md:py-16">
+    <div className="pb-10 md:pb-16">
       <title>{`GitHub – ${workspace.name} – Commitopsy`}</title>
-      <PageHeader
-        title="GitHub"
-        action={
-          canManage && installations?.length ? (
-            <ConnectButton workspaceId={workspace.id} another />
-          ) : null
-        }
+      <SourceStage
+        workspaceId={workspace.id}
+        connected={Boolean(installations?.length)}
       >
-        The accounts whose deployments, workflow runs and pushes are recorded
-        as evidence for incidents.
-      </PageHeader>
+        <PageHeader
+          title="GitHub"
+          action={
+            canManage && installations?.length ? (
+              <ConnectButton workspaceId={workspace.id} another />
+            ) : null
+          }
+        >
+          The accounts whose deployments, workflow runs and pushes are recorded
+          as evidence for incidents.
+        </PageHeader>
+      </SourceStage>
 
       {installations === undefined ? (
         query.isError ? (
@@ -100,6 +112,46 @@ export function GithubPage({ workspace }: { workspace: Workspace }) {
         </>
       )}
     </div>
+  );
+}
+
+/** A light for each endpoint that has a repository to be compared with. */
+function SourceStage({
+  workspaceId,
+  connected,
+  children
+}: {
+  workspaceId: string;
+  connected: boolean;
+  children: ReactNode;
+}) {
+  const endpoints = useQuery({
+    ...endpointsQuery(workspaceId),
+    enabled: connected
+  });
+  const sources = useQueries({
+    queries: (connected ? (endpoints.data ?? []) : [])
+      .slice(0, 6)
+      .map(({ id }) => deploymentSourcesQuery(workspaceId, String(id)))
+  });
+  const linked = sources.map(
+    ({ data }) => data?.some(({ retiredAt }) => retiredAt === null) ?? false
+  );
+  const loading =
+    connected &&
+    (endpoints.isPending || sources.some(({ isPending }) => isPending));
+
+  return (
+    <Stage
+      model={loading ? undefined : sourceStage(linked)}
+      start={
+        linked.includes(true)
+          ? "Each light is an endpoint with a repository to compare it with."
+          : null
+      }
+    >
+      {children}
+    </Stage>
   );
 }
 
@@ -452,7 +504,7 @@ function EndpointSource({
           aria-hidden
           className={clsx(
             "hidden border-t-[3px] md:block",
-            source ? "border-trail" : "border-dotted border-line-strong"
+            source ? "trail-lit border-trail" : "border-dotted border-line-strong"
           )}
         />
         {source ? (

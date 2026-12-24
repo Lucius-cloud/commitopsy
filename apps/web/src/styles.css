@@ -26,6 +26,8 @@
   --on-trail: #ffffff;
   --backdrop: rgb(20 39 42 / 0.45);
   --shadow: 0 8px 24px rgb(20 39 42 / 0.14);
+  --edge: transparent;
+  --glow: transparent;
 }
 
 [data-theme="dark"] {
@@ -43,6 +45,9 @@
   --on-trail: #0b1615;
   --backdrop: rgb(0 0 0 / 0.6);
   --shadow: 0 8px 24px rgb(0 0 0 / 0.4);
+  /* Light from the stage catches the top of a panel. */
+  --edge: rgb(230 238 236 / 0.09);
+  --glow: rgb(98 112 255 / 0.85);
 }
 
 @theme inline {
@@ -60,6 +65,7 @@
   --color-on-trail: var(--on-trail);
   --color-backdrop: var(--backdrop);
   --shadow-float: var(--shadow);
+  --shadow-panel: inset 0 1px 0 var(--edge);
   /* Light from the trail above, falling on the example. */
   --shadow-stage: 0 -30px 120px -40px color-mix(in srgb, var(--trail) 55%, transparent);
 }
@@ -121,6 +127,20 @@
   to {
     clip-path: inset(0 0 0 0);
   }
+}
+
+/* Evidence gives off light, as it does on the stage. Dark theme only. */
+@utility trail-lit {
+  filter: drop-shadow(0 0 5px var(--glow));
+}
+
+/* The stage before it is drawn, or where it can't be: the same horizon. */
+@utility stage-sky {
+  background-image: radial-gradient(
+    60% 9rem at 50% calc(100% - 13rem),
+    color-mix(in srgb, var(--trail) 26%, transparent),
+    transparent
+  );
 }
 
 /* Landing page only: type as large as the screen allows. */

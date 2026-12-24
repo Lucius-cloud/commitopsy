@@ -8,11 +8,15 @@ import { investigationQuery } from "../../api/queries";
 import { Button, controlClass, secondaryClass } from "../../ui/button";
 import { Fact, Facts } from "../../ui/facts";
 import { MessagePage } from "../../ui/message-page";
-import { CrossField, PageTitle, panelClass, panelInset } from "../../ui/page";
+import { evidenceStage } from "../../stage/model";
+import { Stage } from "../../stage/stage";
+import { PageTitle, panelClass, panelInset } from "../../ui/page";
 import { dateTime, duration, timeZone } from "../../ui/time";
 import { EvidenceDetails } from "./details";
 import {
   associatedKeys,
+  buildAxis,
+  buildConnectors,
   buildRows,
   limitRows,
   sourceAtFailure
@@ -141,6 +145,21 @@ function Report({
     : limitRows(rows, new Set([...associated, selected]), SHOWN_ROWS);
 
   const failing = incident.status === "open";
+  const axis = useMemo(
+    () => buildAxis(investigation, loadedAt),
+    [investigation, loadedAt]
+  );
+  const model = useMemo(() => {
+    // The rows closest to the failure, so none are lost in the distance.
+    const near = limitRows(rows, associated, 6);
+    return evidenceStage(
+      near,
+      buildConnectors(near, axis),
+      investigation.healthChecks,
+      axis,
+      incident.status === "open"
+    );
+  }, [investigation, rows, associated, axis, incident.status]);
   const lasted =
     (incident.recoveredAt ? Date.parse(incident.recoveredAt) : loadedAt) -
     Date.parse(incident.startedAt);
@@ -168,18 +187,27 @@ function Report({
   ];
 
   return (
-    <article className="py-8 md:py-10">
+    <article className="pb-8 md:pb-10">
       <title>{`${title} – Commitopsy`}</title>
-      <Link
-        to="/w/$workspaceId/incidents"
-        params={{ workspaceId }}
-        className="inline-block rounded py-2 text-ink-soft underline underline-offset-4 hover:text-ink"
+      <Stage
+        model={model}
+        tall
+        failureLabel="First failure"
+        start={`${duration(workflowEvidence.correlationWindowMs)} before`}
+        end={
+          failing && !axis.continues
+            ? "Now"
+            : `${duration(axis.end - axis.failure)} after`
+        }
       >
-        All incidents
-      </Link>
-      <header className={`${panelClass} relative mt-3`}>
-        <CrossField over={!failing} />
-        <div className={`${panelInset} relative py-7 md:py-9`}>
+        <Link
+          to="/w/$workspaceId/incidents"
+          params={{ workspaceId }}
+          className="inline-block rounded py-2 text-ink-soft underline underline-offset-4 hover:text-ink"
+        >
+          All incidents
+        </Link>
+        <header className="mt-2">
           <PageTitle>{title}</PageTitle>
           <p className="mt-3 text-ink-soft wrap-anywhere">
             {failing ? "Since" : "Started"} {dateTime(incident.startedAt)}
@@ -194,19 +222,22 @@ function Report({
               This page couldn’t refresh, so newer evidence may be missing.
             </p>
           ) : null}
-        </div>
-        <dl className={`${panelInset} relative grid gap-x-8 gap-y-6 border-t border-line bg-raised py-6 sm:grid-cols-2 lg:grid-cols-4`}>
-          {findings.map(([name, finding]) => (
-            <div key={name}>
-              <dt className="text-sm text-ink-soft">{name}</dt>
-              <dd>
-                <p className="text-lg font-semibold">{finding.strength}</p>
-                <p className="mt-1 text-ink-soft">{finding.text}</p>
-              </dd>
-            </div>
-          ))}
-        </dl>
-      </header>
+        </header>
+      </Stage>
+
+      <dl
+        className={`${panelClass} ${panelInset} mt-6 grid gap-x-8 gap-y-6 py-6 sm:grid-cols-2 lg:grid-cols-4`}
+      >
+        {findings.map(([name, finding]) => (
+          <div key={name}>
+            <dt className="text-sm text-ink-soft">{name}</dt>
+            <dd>
+              <p className="text-lg font-semibold">{finding.strength}</p>
+              <p className="mt-1 text-ink-soft">{finding.text}</p>
+            </dd>
+          </div>
+        ))}
+      </dl>
 
       <div className={`${panelClass} mt-6`}>
         <section aria-labelledby="trail-title" className={`${panelInset} py-6`}>

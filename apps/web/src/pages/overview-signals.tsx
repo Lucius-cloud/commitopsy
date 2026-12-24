@@ -1,10 +1,12 @@
 import { useQueries } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import clsx from "clsx";
-import { memo, useState, type PointerEvent } from "react";
+import { memo, useState, type PointerEvent, type ReactNode } from "react";
 
 import type { Endpoint, HealthCheck, IncidentPage } from "../api/contracts";
 import { latestHealthQuery } from "../api/queries";
+import { signalStage } from "../stage/model";
+import { Stage } from "../stage/stage";
 import { clock, dateTime } from "../ui/time";
 import { Cross, StateText } from "./endpoints/health";
 import { describeEndpoint } from "./endpoints/model";
@@ -19,6 +21,89 @@ import {
 type Incident = IncidentPage["incidents"][number];
 
 const PLOT = "md:col-start-2";
+/** More rows than this can't be told apart in the distance. */
+const STAGE_LANES = 6;
+
+/** The endpoints to show, failing ones first, with their latest checks. */
+export function useSignals(
+  workspaceId: string,
+  endpoints: Endpoint[],
+  incidents: Incident[],
+  limit: number
+) {
+  const failing = new Set(
+    incidents
+      .filter(({ status }) => status === "open")
+      .map(({ endpoint }) => endpoint.id)
+  );
+  const rank = ({ id, enabled }: Endpoint) =>
+    failing.has(id) ? 0 : enabled ? 1 : 2;
+  const shown = endpoints
+    .toSorted((left, right) => rank(left) - rank(right))
+    .slice(0, limit);
+  const results = useQueries({
+    queries: shown.map(({ id }) =>
+      latestHealthQuery(workspaceId, String(id), 100)
+    )
+  });
+  const window = signalWindow(
+    results.flatMap(({ data }) => data?.healthChecks[0]?.checkedAt ?? []),
+    Math.max(0, ...results.map(({ dataUpdatedAt }) => dataUpdatedAt))
+  );
+
+  return { shown, results, window };
+}
+
+/** The same checks as the list below it, standing on the stage. */
+export function SignalStage({
+  workspaceId,
+  endpoints,
+  incidents,
+  tall,
+  children
+}: {
+  workspaceId: string;
+  endpoints: Endpoint[] | undefined;
+  incidents: Incident[] | undefined;
+  tall?: boolean;
+  children: ReactNode;
+}) {
+  const { shown, results, window } = useSignals(
+    workspaceId,
+    endpoints ?? [],
+    incidents ?? [],
+    STAGE_LANES
+  );
+  // Waits for everything, so the marks rise together.
+  const loaded =
+    endpoints && incidents && results.every(({ isPending }) => !isPending);
+
+  return (
+    <Stage
+      model={
+        loaded
+          ? signalStage(
+              shown.map(({ id }, index) => ({
+                endpointId: id,
+                checks: results[index]!.data?.healthChecks ?? []
+              })),
+              incidents,
+              window
+            )
+          : undefined
+      }
+      tall={tall ?? false}
+      start={
+        loaded && window.end
+          ? "Each mark is a health check. Taller took longer to answer, and a cross failed."
+          : null
+      }
+      end={loaded && window.live ? "Now" : null}
+    >
+      {children}
+    </Stage>
+  );
+}
 
 /**
  * Every endpoint on one clock, so failures that happened together line up.
@@ -43,25 +128,11 @@ export function Signals({
   const columns = detailed
     ? "md:grid-cols-[18rem_minmax(0,1fr)_11rem]"
     : "md:grid-cols-[12rem_minmax(0,1fr)_11rem]";
-  const failing = new Set(
-    incidents
-      .filter(({ status }) => status === "open")
-      .map(({ endpoint }) => endpoint.id)
-  );
-  const rank = ({ id, enabled }: Endpoint) =>
-    failing.has(id) ? 0 : enabled ? 1 : 2;
-  const shown = endpoints
-    .toSorted((left, right) => rank(left) - rank(right))
-    .slice(0, limit);
-  const results = useQueries({
-    queries: shown.map(({ id }) =>
-      latestHealthQuery(workspaceId, String(id), 100)
-    )
-  });
-
-  const window = signalWindow(
-    results.flatMap(({ data }) => data?.healthChecks[0]?.checkedAt ?? []),
-    Math.max(0, ...results.map(({ dataUpdatedAt }) => dataUpdatedAt))
+  const { shown, results, window } = useSignals(
+    workspaceId,
+    endpoints,
+    incidents,
+    limit
   );
   const moment =
     pointed === null ? null : window.start + pointed * (window.end - window.start);

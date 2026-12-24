@@ -6,6 +6,8 @@ import { describeError } from "../api/client";
 import type { IncidentPage, Workspace } from "../api/contracts";
 import { incidentsQuery } from "../api/queries";
 import { Button } from "../ui/button";
+import { outageStage } from "../stage/model";
+import { Stage } from "../stage/stage";
 import { PageHeader, panelClass, panelInset, rowsClass } from "../ui/page";
 import { dateTime, duration } from "../ui/time";
 
@@ -19,12 +21,19 @@ export function IncidentsPage({ workspace }: { workspace: Workspace }) {
   const longest = Math.max(1, ...(incidents ?? []).map((item) => lasted(item) ?? 0));
 
   return (
-    <div className="py-10 md:py-16">
+    <div className="pb-10 md:pb-16">
       <title>{`Incidents – ${workspace.name} – Commitopsy`}</title>
-      <PageHeader title="Incidents">
-        Two failed health checks in a row open an incident. Open one to see what
-        changed before it.
-      </PageHeader>
+      <Stage
+        model={incidents && outageStage(incidents, 6)}
+        start={
+          incidents?.length ? "Each light is an outage, newest in front." : null
+        }
+      >
+        <PageHeader title="Incidents">
+          Two failed health checks in a row open an incident. Open one to see
+          what changed before it.
+        </PageHeader>
+      </Stage>
 
       {incidents === undefined ? (
         query.isError ? null : (
@@ -121,7 +130,7 @@ function LedgerRow({
             <span
               className={clsx(
                 "block h-full min-w-1 border-l-2 border-fail",
-                open ? "bg-fail/40 mask-r-from-40%" : "bg-fail/15"
+                open ? "bg-fail/60 mask-r-from-30%" : "bg-fail/25"
               )}
               style={{
                 width: open ? "100%" : `${((length ?? 0) / longest) * 85}%`

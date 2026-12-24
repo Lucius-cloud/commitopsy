@@ -376,3 +376,37 @@ test("the landing scene follows scrolling and stays readable", async ({
   await expect(ending).toBeInViewport();
   expect(errors).toEqual([]);
 });
+
+test("the stage draws the records, then rests", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", ({ message }) => errors.push(message));
+  await page.addInitScript(() => {
+    const request = window.requestAnimationFrame.bind(window);
+    let frames = 0;
+    window.requestAnimationFrame = (callback) => {
+      frames += 1;
+      document.documentElement.dataset.frames = String(frames);
+      return request(callback);
+    };
+  });
+  await stub(
+    page,
+    replies({ [INVESTIGATION]: [200, { investigation: investigation() }] })
+  );
+  await page.goto(investigationPath);
+
+  await expect(page.locator("canvas")).toHaveCSS("opacity", "1", {
+    timeout: 20_000
+  });
+  await expect(page.getByText("First failure", { exact: true })).toBeVisible();
+
+  // An open tab must not keep the graphics card busy.
+  const frames = () =>
+    page.evaluate(() => document.documentElement.dataset.frames);
+  await expect(async () => {
+    const before = await frames();
+    await page.waitForTimeout(400);
+    expect(await frames()).toBe(before);
+  }).toPass({ timeout: 20_000 });
+  expect(errors).toEqual([]);
+});

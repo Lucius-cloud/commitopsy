@@ -122,7 +122,7 @@ export function Trail({
                 <div
                   key={`${from}-${to}`}
                   className={clsx(
-                    "absolute rounded-tr-lg border-t-[2.5px] border-r-[2.5px] border-trail",
+                    "trail-lit absolute rounded-tr-lg border-t-[2.5px] border-r-[2.5px] border-trail",
                     !exact && "border-dashed",
                     joint === at && "rounded-none border-t-0"
                   )}
@@ -258,7 +258,7 @@ function Mark({
     width: percent(axis.position(end) - left)
   };
   const dot = "absolute top-(--mid) size-3 -translate-1/2 rounded-full border-2";
-  const colour = strong ? "border-trail" : "border-line-strong";
+  const colour = strong ? "trail-lit border-trail" : "border-line-strong";
 
   return (
     <>

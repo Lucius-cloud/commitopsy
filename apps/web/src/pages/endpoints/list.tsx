@@ -9,7 +9,7 @@ import { endpointsQuery, recentIncidentsQuery } from "../../api/queries";
 import { Button } from "../../ui/button";
 import { Dialog } from "../../ui/dialog";
 import { PageHeader, panelClass, panelInset } from "../../ui/page";
-import { Signals } from "../overview-signals";
+import { SignalStage, Signals } from "../overview-signals";
 import { EndpointForm } from "./endpoint-form";
 
 // The API has no combined list of endpoints and their health, so each row
@@ -32,15 +32,21 @@ export function EndpointsPage({ workspace }: { workspace: Workspace }) {
   );
 
   return (
-    <div className="py-10 md:py-16">
+    <div className="pb-10 md:pb-16">
       <title>{`Endpoints – ${workspace.name} – Commitopsy`}</title>
-      <PageHeader
-        title="Endpoints"
-        action={canManage && endpoints?.length ? add : null}
+      <SignalStage
+        workspaceId={workspace.id}
+        endpoints={endpoints}
+        incidents={incidents.data?.incidents}
       >
-        Addresses Commitopsy checks on a schedule, to notice when something
-        starts failing.
-      </PageHeader>
+        <PageHeader
+          title="Endpoints"
+          action={canManage && endpoints?.length ? add : null}
+        >
+          Addresses Commitopsy checks on a schedule, to notice when something
+          starts failing.
+        </PageHeader>
+      </SignalStage>
 
       {endpoints ? (
         endpoints.length === 0 ? (
@@ -56,10 +62,9 @@ export function EndpointsPage({ workspace }: { workspace: Workspace }) {
         ) : (
           <>
             <div className={`${panelClass} mt-10`}>
-              <p className={`${panelInset} py-4 text-sm text-ink-soft`}>
-                Every endpoint on the same clock. Taller marks took longer to
-                answer, and a cross is a failed check.
-              </p>
+              <h2 className={`${panelInset} py-4 text-lg font-semibold`}>
+                Every endpoint on the same clock
+              </h2>
               <Signals
                 workspaceId={workspace.id}
                 endpoints={endpoints}

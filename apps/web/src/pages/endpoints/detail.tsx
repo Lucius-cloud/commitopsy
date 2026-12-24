@@ -18,6 +18,8 @@ import { Fact, Facts } from "../../ui/facts";
 import { PageTitle, panelClass, panelInset, rowsClass } from "../../ui/page";
 import { dateTime, duration } from "../../ui/time";
 import { IncidentRow } from "../incidents";
+import { historyStage } from "../../stage/model";
+import { Stage } from "../../stage/stage";
 import { EndpointForm } from "./endpoint-form";
 import { HealthHistory, ResponseChart, StateText } from "./health";
 import { describeEndpoint, summarizeChecks } from "./model";
@@ -111,31 +113,37 @@ function EndpointReport({
   });
 
   return (
-    <article className="py-8 md:py-10">
+    <article className="pb-8 md:pb-10">
       <title>{`${endpoint.name} – Commitopsy`}</title>
-      <Link
-        to="/w/$workspaceId/endpoints"
-        params={{ workspaceId: workspace.id }}
-        className="inline-block rounded py-2 text-ink-soft underline underline-offset-4 hover:text-ink"
+      <Stage
+        model={health.data && historyStage(health.data.healthChecks, 60)}
+        start={last ? "Its latest checks. Taller took longer to answer." : null}
+        end={last ? "Latest" : null}
       >
-        All endpoints
-      </Link>
-      <div className="mt-2 flex flex-wrap items-end justify-between gap-x-8 gap-y-5">
-        <div className="min-w-0">
-          <PageTitle>{endpoint.name}</PageTitle>
-          <p className="mt-2 font-mono text-sm text-ink-soft wrap-anywhere">
-            {endpoint.url}
-          </p>
-        </div>
-        {canManage ? (
-          <div className="flex gap-3">
-            <Button onClick={() => setEditing(true)}>Edit</Button>
-            <Button pending={toggle.isPending} onClick={() => toggle.mutate()}>
-              {endpoint.enabled ? "Pause checks" : "Resume checks"}
-            </Button>
+        <Link
+          to="/w/$workspaceId/endpoints"
+          params={{ workspaceId: workspace.id }}
+          className="inline-block rounded py-2 text-ink-soft underline underline-offset-4 hover:text-ink"
+        >
+          All endpoints
+        </Link>
+        <div className="mt-2 flex flex-wrap items-end justify-between gap-x-8 gap-y-5">
+          <div className="min-w-0">
+            <PageTitle>{endpoint.name}</PageTitle>
+            <p className="mt-2 font-mono text-sm text-ink-soft wrap-anywhere">
+              {endpoint.url}
+            </p>
           </div>
-        ) : null}
-      </div>
+          {canManage ? (
+            <div className="flex gap-3">
+              <Button onClick={() => setEditing(true)}>Edit</Button>
+              <Button pending={toggle.isPending} onClick={() => toggle.mutate()}>
+                {endpoint.enabled ? "Pause checks" : "Resume checks"}
+              </Button>
+            </div>
+          ) : null}
+        </div>
+      </Stage>
 
       <section
         aria-label="Health now"

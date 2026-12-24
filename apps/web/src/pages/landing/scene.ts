@@ -11,7 +11,7 @@ import {
   horizonMaterial,
   nodeMaterial,
   type TrailUniforms
-} from "./materials";
+} from "../../stage/materials";
 
 /*
  * The product's own drawing, at full size. Time runs into the distance.
@@ -277,7 +277,8 @@ export function createScene(
     // Only the commit is shared between these two, so the trail is dashed.
     uDashed: { value: new THREE.Vector2(nodeAt(1), nodeAt(2)) },
     uDashes: { value: length / 2.4 },
-    uTime: time
+    uTime: time,
+    uPulse: { value: 1 }
   };
 
   /** A strip on the ground below the trail, for its light to fall on. */

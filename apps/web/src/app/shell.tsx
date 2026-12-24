@@ -41,7 +41,10 @@ export function Shell({
       >
         Skip to content
       </a>
-      <header className="border-b border-line bg-surface lg:sticky lg:top-0 lg:z-20">
+      <header
+        data-theme="dark"
+        className="border-b border-line bg-surface text-ink lg:sticky lg:top-0 lg:z-20"
+      >
         <div className="mx-auto flex min-h-16 max-w-6xl flex-wrap items-center gap-x-2 px-4 md:px-8">
           <Link to="/" className="mr-2 rounded py-2">
             <Logo />
@@ -93,9 +96,11 @@ export function Shell({
       <main
         id="content"
         tabIndex={-1}
-        className="mx-auto max-w-6xl px-4 outline-none md:px-8"
+        className="@container outline-none"
       >
-        <Outlet />
+        <div className="mx-auto max-w-6xl px-4 md:px-8">
+          <Outlet />
+        </div>
       </main>
     </>
   );

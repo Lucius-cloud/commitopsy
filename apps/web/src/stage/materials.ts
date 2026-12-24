@@ -7,6 +7,8 @@ export interface TrailUniforms {
   uDashed: THREE.IUniform<THREE.Vector2>;
   uDashes: THREE.IUniform<number>;
   uTime: THREE.IUniform<number>;
+  /** Strength of the light running along the trail. 0 when nothing moves. */
+  uPulse: THREE.IUniform<number>;
 }
 
 const vertexShader = /* glsl */ `
@@ -31,6 +33,7 @@ uniform float uDrawn;
 uniform vec2 uDashed;
 uniform float uDashes;
 uniform float uTime;
+uniform float uPulse;
 
 float gap() {
   bool dashed = vAt.x > uDashed.x && vAt.x < uDashed.y;
@@ -39,7 +42,7 @@ float gap() {
 // Light running along the trail, in the direction time runs.
 float pulse() {
   float at = fract(vAt.x * 7.0 - uTime * 0.16);
-  return smoothstep(0.86, 0.985, at) * (1.0 - smoothstep(0.985, 1.0, at));
+  return uPulse * smoothstep(0.86, 0.985, at) * (1.0 - smoothstep(0.985, 1.0, at));
 }
 float clear() { return 1.0 - smoothstep(26.0, 84.0, vDepth); }
 `;

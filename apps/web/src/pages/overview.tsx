@@ -12,7 +12,7 @@ import {
   recentIncidentsQuery
 } from "../api/queries";
 import { Button, controlClass, primaryClass } from "../ui/button";
-import { CrossField, panelClass, rowsClass } from "../ui/page";
+import { panelClass, rowsClass } from "../ui/page";
 import { dateTime, duration } from "../ui/time";
 import { ConnectButton } from "./github/connect-button";
 import { IncidentRow } from "./incidents";
@@ -25,7 +25,7 @@ import {
   headline,
   type Lane
 } from "./overview-model";
-import { Signals } from "./overview-signals";
+import { SignalStage, Signals } from "./overview-signals";
 
 type Incident = IncidentPage["incidents"][number];
 
@@ -45,19 +45,31 @@ export function OverviewPage({ workspace }: { workspace: Workspace }) {
   const past = all.filter(({ status }) => status === "resolved").slice(0, 5);
 
   return (
-    <div className="py-10 md:py-16">
+    <div className="pb-10 md:pb-16">
       <title>{`${workspace.name} – Commitopsy`}</title>
-      <h1 className="max-w-4xl text-display font-bold tracking-tight">
-        {headline(changes, health, incident)}
-      </h1>
+      <SignalStage
+        workspaceId={workspace.id}
+        endpoints={endpoints.data}
+        incidents={incidents.data?.incidents}
+        tall
+      >
+        <h1 className="max-w-4xl text-display font-bold tracking-tight">
+          {headline(changes, health, incident)}
+        </h1>
+        {latest ? (
+          <OpenIncident
+            workspaceId={workspace.id}
+            incident={latest}
+            endpoint={endpoints.data?.find(
+              ({ id }) => id === latest.endpoint.id
+            )}
+            now={incidents.dataUpdatedAt}
+          />
+        ) : null}
+      </SignalStage>
 
       {latest ? (
-        <OpenIncident
-          workspaceId={workspace.id}
-          incident={latest}
-          endpoint={endpoints.data?.find(({ id }) => id === latest.endpoint.id)}
-          now={incidents.dataUpdatedAt}
-        />
+        <LeadUp workspaceId={workspace.id} incidentId={String(latest.id)} />
       ) : null}
       {others.length > 0 ? (
         <Panel title="Also failing">
@@ -148,7 +160,7 @@ export function OverviewPage({ workspace }: { workspace: Workspace }) {
   );
 }
 
-/** The newest open incident, with the evidence found so far. */
+/** The newest open incident. */
 function OpenIncident({
   workspaceId,
   incident,
@@ -160,73 +172,80 @@ function OpenIncident({
   endpoint: Endpoint | undefined;
   now: number;
 }) {
-  const incidentId = String(incident.id);
-  const query = useQuery(investigationQuery(workspaceId, incidentId));
-  const navigate = useNavigate();
-  const investigation = query.data;
-  const associated = investigation && associatedKeys(investigation);
-  const rows = investigation ? buildRows(investigation) : [];
-
   return (
     <section
       aria-labelledby="open-incident"
-      className={`${panelClass} relative mt-8 md:mt-10`}
+      className="mt-6 flex flex-wrap items-end justify-between gap-6"
     >
-      <CrossField />
-      <div className="relative flex flex-wrap items-end justify-between gap-6 px-5 pt-6 pb-8 md:px-6 md:pt-8">
-        <div className="min-w-0">
-          <h2
-            id="open-incident"
-            className="text-lg font-semibold wrap-anywhere"
-          >
-            {incident.endpoint.name}
-          </h2>
-          <p className="mt-2 text-display font-bold tracking-tight text-fail">
-            {duration(now - Date.parse(incident.startedAt))}
-          </p>
-          <p className="mt-2 text-ink-soft">
-            Open since{" "}
-            <time dateTime={incident.startedAt}>
-              {dateTime(incident.startedAt)}
-            </time>
-            .{" "}
-            {endpoint && !endpoint.enabled
-              ? "Its checks are paused, so the incident can’t close."
-              : "It closes after two healthy checks in a row."}
-          </p>
-        </div>
-        <Link
-          to="/w/$workspaceId/incidents/$incidentId"
-          params={{ workspaceId, incidentId }}
-          className={`${controlClass} ${primaryClass}`}
-        >
-          Investigate
-        </Link>
+      <div className="min-w-0">
+        <h2 className="text-xl font-bold wrap-anywhere">
+          <span id="open-incident">{incident.endpoint.name}</span>{" "}
+          <span className="text-fail">
+            failing for {duration(now - Date.parse(incident.startedAt))}
+          </span>
+        </h2>
+        <p className="mt-2 text-ink-soft">
+          Open since{" "}
+          <time dateTime={incident.startedAt}>
+            {dateTime(incident.startedAt)}
+          </time>
+          .{" "}
+          {endpoint && !endpoint.enabled
+            ? "Its checks are paused, so the incident can’t close."
+            : "It closes after two healthy checks in a row."}
+        </p>
       </div>
+      <Link
+        to="/w/$workspaceId/incidents/$incidentId"
+        params={{ workspaceId, incidentId: String(incident.id) }}
+        className={`${controlClass} ${primaryClass}`}
+      >
+        Investigate
+      </Link>
+    </section>
+  );
+}
 
-      {investigation && associated ? (
-        <div className="relative border-t border-line bg-raised px-5 pt-5 pb-6 md:px-6">
-          <h3 className="mb-4 font-semibold">
-            {rows.length > 0
-              ? "What happened before it"
-              : "No workflow runs or deployments were recorded before it"}
-          </h3>
-          <Trail
-            investigation={investigation}
-            rows={limitRows(rows, associated, 4)}
-            associated={associated}
-            now={query.dataUpdatedAt}
-            onSelect={(evidence) =>
-              void navigate({
-                to: "/w/$workspaceId/incidents/$incidentId",
-                params: { workspaceId, incidentId },
-                search: { evidence }
-              })
-            }
-          />
-          {rows.length > 0 ? <TrailKey /> : null}
-        </div>
-      ) : null}
+/** What was recorded before that incident, found so far. */
+function LeadUp({
+  workspaceId,
+  incidentId
+}: {
+  workspaceId: string;
+  incidentId: string;
+}) {
+  const query = useQuery(investigationQuery(workspaceId, incidentId));
+  const navigate = useNavigate();
+  const investigation = query.data;
+  if (!investigation) return null;
+
+  const associated = associatedKeys(investigation);
+  const rows = buildRows(investigation);
+
+  return (
+    <section
+      aria-labelledby="lead-up"
+      className={`${panelClass} mt-6 px-5 pt-5 pb-6 md:px-6`}
+    >
+      <h2 id="lead-up" className="mb-4 text-lg font-semibold wrap-anywhere">
+        {rows.length > 0
+          ? `What happened before ${investigation.endpoint.name} failed`
+          : `No workflow runs or deployments were recorded before ${investigation.endpoint.name} failed`}
+      </h2>
+      <Trail
+        investigation={investigation}
+        rows={limitRows(rows, associated, 4)}
+        associated={associated}
+        now={query.dataUpdatedAt}
+        onSelect={(evidence) =>
+          void navigate({
+            to: "/w/$workspaceId/incidents/$incidentId",
+            params: { workspaceId, incidentId },
+            search: { evidence }
+          })
+        }
+      />
+      {rows.length > 0 ? <TrailKey /> : null}
     </section>
   );
 }
