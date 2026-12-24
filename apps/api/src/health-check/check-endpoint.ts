@@ -290,8 +290,14 @@ function executeHttpsRequest(
       },
 
       // The socket connects to the already-validated IP rather
-      // than resolving the hostname again.
-      lookup: (_hostname, _options, callback) => {
+      // than resolving the hostname again. Node 20 and later ask
+      // for a list, and refuse a single address.
+      lookup: (_hostname, options, callback) => {
+        if (options.all) {
+          callback(null, [selectedAddress]);
+          return;
+        }
+
         callback(
           null,
           selectedAddress.address,
