@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { Reflector } from "three/addons/objects/Reflector.js";
 import { Font, type FontData } from "three/addons/loaders/FontLoader.js";
 
+import type { Exchange, Words } from "./excuses";
 import letters from "./letters.json";
 import {
   coreMaterial,
@@ -17,13 +18,10 @@ import {
  * The product's own drawing, at full size. Time runs into the distance.
  * Every tick on the ground is a health check, and the trail is evidence. It is
  * dashed where only a commit matches, and it stops before the failure.
+ *
+ * It opens on an excuse. The trail arrives, knocks it over, and what the
+ * evidence says stands up in its place.
  */
-
-export interface Words {
-  /** One array per line. */
-  wide: string[];
-  tall: string[];
-}
 
 const SPACING = 60;
 const DISTANCE = 22;
@@ -31,11 +29,24 @@ const VIEW_ANGLE = 35;
 const EYE = 6.4;
 /** Lower than the words, which lifts them above the caption. */
 const GAZE = 1.7;
-const DEPTH = 0.32;
+const DEPTH = 0.24;
 const LEADING = 0.98;
+
+/** Seconds into an exchange when the trail reaches the excuse. */
+const HIT = 2.1;
+const FALL = 0.62;
+/** From the first letter falling to the last. */
+const FALL_SPREAD = 0.42;
+/** A lone exchange stops drawing once everything has settled. */
+const SETTLED = 5;
 
 const { clamp, damp, smoothstep, lerp } = THREE.MathUtils;
 const easeOut = (t: number) => 1 - (1 - clamp(t, 0, 1)) ** 4;
+/** Falls with gravity, then rocks once. */
+const topple = (t: number) =>
+  t < 0.72
+    ? (t / 0.72) ** 2
+    : 1 - Math.sin(clamp((t - 0.72) / 0.28, 0, 1) * Math.PI) * 0.07;
 const stationZ = (index: number) => -index * SPACING;
 
 interface Letter {
@@ -52,6 +63,8 @@ interface Station {
   letters: Letter[];
   width: number;
   height: number;
+  /** How far up the words were when last drawn, from 0 to 1. */
+  risen: number;
 }
 
 function createFont() {
@@ -70,15 +83,23 @@ function createFont() {
 export interface Scene {
   /** 0 is the first words, 1 the second, and so on. */
   setProgress(progress: number): void;
+  /** Knocks down what stands at the start, and plays another exchange. */
+  play(exchange: Exchange): void;
   setPointer(x: number, y: number): void;
   setVisible(visible: boolean): void;
   dispose(): void;
 }
 
-/** Throws when the browser can't provide WebGL. */
+/**
+ * `excuse` stands where the first words will. With a single set of words there
+ * is nowhere to travel, so the failure is right behind them.
+ *
+ * Throws when the browser can't provide WebGL.
+ */
 export function createScene(
   canvas: HTMLCanvasElement,
   words: Words[],
+  excuse: Words,
   onReady: () => void
 ): Scene {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
@@ -102,6 +123,7 @@ export function createScene(
   const camera = new THREE.PerspectiveCamera(VIEW_ANGLE, 1, 0.1, 120);
   const last = words.length - 1;
   const failure = stationZ(last);
+  const alone = last === 0;
 
   // ---------------------------------------------------------------------------
   // Light for the sides of the letters: cool from above, the trail from below
@@ -143,11 +165,15 @@ export function createScene(
   const font = createFont();
   const geometries = new Map<string, THREE.ExtrudeGeometry>();
   const front = frontMaterial(ink, trailLight);
+  // Nothing backs an excuse, so no light reaches it.
+  const excuseFront = new THREE.MeshBasicMaterial({
+    color: ink.clone().lerp(surface, 0.16)
+  });
   const failedFront = frontMaterial(ink, failLight);
   const sides = new THREE.MeshStandardMaterial({
-    color: token("line-strong").multiplyScalar(0.45),
-    metalness: 0.35,
-    roughness: 0.38
+    color: new THREE.Color(0x2a3350),
+    metalness: 0.2,
+    roughness: 0.42
   });
   const kerning = letters.kern as Record<string, number | undefined>;
   const glyphs = letters.glyphs as Record<string, { ha: number } | undefined>;
@@ -168,7 +194,12 @@ export function createScene(
     return geometry;
   };
 
-  const buildStation = (lines: string[], index: number): Station => {
+  const buildStation = (
+    { wide, tall: narrow }: Words,
+    index: number,
+    material: THREE.Material = index === last && !alone ? failedFront : front
+  ): Station => {
+    const lines = tall ? narrow : wide;
     const group = new THREE.Group();
     const placed: Letter[] = [];
     let width = 0;
@@ -189,10 +220,7 @@ export function createScene(
           return;
         }
 
-        const mesh = new THREE.Mesh(geometryOf(character), [
-          index === last ? failedFront : front,
-          sides
-        ]);
+        const mesh = new THREE.Mesh(geometryOf(character), [material, sides]);
         group.add(mesh);
         placed.push({ mesh, x, y, side: 0, order: 0 });
         x +=
@@ -220,19 +248,31 @@ export function createScene(
       group,
       letters: placed,
       width,
-      height: (lines.length - 1) * LEADING + lift + 0.7
+      height: (lines.length - 1) * LEADING + lift + 0.7,
+      risen: 0
     };
   };
 
-  let stations: Station[] = [];
   let tall: boolean | undefined;
+  let stations: Station[] = [];
+  let opening: Station | undefined;
+  /** Words from the exchange before, on their way down. */
+  let leaving: { station: Station; from: number } | undefined;
 
   // ---------------------------------------------------------------------------
   // Trail
   // ---------------------------------------------------------------------------
 
   const curve = new THREE.CatmullRomCurve3(
-    [
+    (alone
+      ? [
+          [26, 0.5, 9],
+          [14, 0.5, 6.4],
+          [5, 0.5, 4.2],
+          [-3, 0.5, 3.7],
+          [-7, 0.5, 4.6]
+        ]
+      : [
       [15, 0.5, 17],
       [8, 0.5, 9],
       [-3, 0.5, 5.5],
@@ -254,7 +294,7 @@ export function createScene(
       [-9, 0.5, failure + 20],
       [-7, 0.5, failure + 9],
       [-2.5, 0.5, failure + 5.5]
-    ].map(([x, y, z]) => new THREE.Vector3(x, y, z))
+    ]).map(([x, y, z]) => new THREE.Vector3(x, y, z))
   );
 
   const POINTS = 900;
@@ -275,10 +315,15 @@ export function createScene(
   const trailUniforms: TrailUniforms = {
     uDrawn: { value: 0 },
     // Only the commit is shared between these two, so the trail is dashed.
-    uDashed: { value: new THREE.Vector2(nodeAt(1), nodeAt(2)) },
+    uDashed: {
+      value: alone
+        ? new THREE.Vector2(2, 2)
+        : new THREE.Vector2(nodeAt(1), nodeAt(2))
+    },
     uDashes: { value: length / 2.4 },
     uTime: time,
-    uPulse: { value: 1 }
+    // Needs a long trail to read as movement.
+    uPulse: { value: alone ? 0 : 1 }
   };
 
   /** A strip on the ground below the trail, for its light to fall on. */
@@ -315,7 +360,7 @@ export function createScene(
       new THREE.TubeGeometry(curve, POINTS, 0.62, 12),
       glowMaterial(trailUniforms, trailLight, false)
     ),
-    new THREE.Mesh(createSpill(), glowMaterial(trailUniforms, trailLight, true))
+    new THREE.Mesh(createSpill(), glowMaterial(trailUniforms, trailLight, true, alone))
   ];
   trail[2]!.material.side = THREE.DoubleSide;
   // Each spans every station, so there is nothing to gain from culling.
@@ -344,16 +389,18 @@ export function createScene(
   const crossPlaces: THREE.Vector3[] = [];
   const nearTrail = path.filter((_, index) => index % 3 === 0);
 
-  for (let z = 15; z > failure - 70; z -= 3) {
+  // Sparser right behind the words, where they have to stay easy to read.
+  const step = alone ? 4.4 : 3;
+  for (let z = 15; z > failure - 70; z -= step) {
     // Offset, so no row lines up into a pole in the middle of the view.
-    for (let x = -46.5; x <= 46.5; x += 3) {
+    for (let x = -15.5 * step; x <= 15.5 * step; x += step) {
       const place = new THREE.Vector3(x, 0, z);
       const failed = z < failure - 2;
       const station = Math.round(-z / SPACING);
       const offset = z - stationZ(clamp(station, 0, last));
 
-      // Clear ground for the words and the trail.
-      if (offset > -2.5 && offset < 8 && Math.abs(x) < 16) continue;
+      // Clear ground for the words and the trail, and nothing in front of them.
+      if (offset > -2.5 && offset < DISTANCE && Math.abs(x) < 16) continue;
       if (nearTrail.some((point) => Math.hypot(point.x - x, point.z - z) < 1.6))
         continue;
       (failed ? crossPlaces : tickPlaces).push(place);
@@ -427,23 +474,28 @@ transformed.y *= 1.0 + 1.3 * pow(max(wave, 0.0), 10.0);`
     const isTall = camera.aspect < 0.9;
     if (isTall !== tall) {
       tall = isTall;
-      stations.forEach(({ group }) => scene.remove(group));
-      stations = words.map((entry, index) =>
-        buildStation(isTall ? entry.tall : entry.wide, index)
+      [...stations, opening, leaving?.station].forEach(
+        (station) => station && scene.remove(station.group)
       );
+      leaving = undefined;
+      stations = words.map((entry, index) => buildStation(entry, index));
+      opening = buildStation(excuse, 0, excuseFront);
     }
+    [...stations, opening, leaving?.station].forEach(fit);
+  };
 
+  function fit(station: Station | undefined) {
+    if (!station) return;
     const viewHeight =
       2 * DISTANCE * Math.tan(THREE.MathUtils.degToRad(VIEW_ANGLE / 2));
-    for (const station of stations) {
-      station.group.scale.setScalar(
-        Math.min(
-          (viewHeight * camera.aspect * 0.9) / station.width,
-          (viewHeight * 0.52) / station.height
-        )
-      );
-    }
-  };
+
+    station.group.scale.setScalar(
+      Math.min(
+        (viewHeight * camera.aspect * 0.9) / station.width,
+        (viewHeight * 0.52) / station.height
+      )
+    );
+  }
 
   // ---------------------------------------------------------------------------
   // Motion
@@ -451,6 +503,13 @@ transformed.y *= 1.0 + 1.3 * pow(max(wave, 0.0), 10.0);`
 
   let target = 0;
   let progress: number | undefined;
+  /** When the current exchange began. */
+  let began = 0;
+  let drawn = 0;
+  /** The trail of the exchange before, which draws back first. */
+  let held = 0;
+  /** 1 while the failure goes unexplained, for a scene with nothing else. */
+  let unease = 1;
   const pointer = { x: 0, y: 0 };
   const eased = { x: 0, y: 0 };
 
@@ -460,48 +519,106 @@ transformed.y *= 1.0 + 1.3 * pow(max(wave, 0.0), 10.0);`
     return whole + smoothstep(value - whole, 0.1, 0.94);
   };
 
-  const pose = (seconds: number) => {
-    const z = stationZ(progress ?? 0) + DISTANCE;
+  /** `rise` and `fall` go from 0 to 1 for a letter's place in the order. */
+  const stand = (
+    station: Station,
+    rise: (letter: Letter) => number,
+    fall: (letter: Letter) => number,
+    open = 0
+  ) => {
+    const spread = 11 / station.group.scale.x;
+    let highest = 0;
 
-    camera.position.set(eased.x * 1.6, EYE - eased.y * 0.7, z);
-    camera.lookAt(eased.x * 0.3, GAZE, z - DISTANCE);
+    for (const letter of station.letters) {
+      const { mesh, x, y, side, order } = letter;
+      const fallen = topple(clamp(fall(letter), 0, 1));
+      const risen = rise(letter) * (1 - fallen);
+      const direction = side < 0 ? -1 : 1;
+      // Down flat, then through the floor.
+      const sunk = smoothstep(fall(letter), 1.15, 1.9);
+      const twist = Math.sin(x * 12.9 + order * 78.2) * fallen;
+
+      highest = Math.max(highest, risen);
+      mesh.rotation.set(
+        (risen - 1) * (Math.PI / 2),
+        -direction * open * 0.9,
+        twist * 0.35
+      );
+      mesh.position.set(
+        x + (side * 0.7 + direction) * open * spread + twist * 0.12,
+        lerp(0, y, risen) - sunk * 0.5,
+        -fallen * (0.25 + y * 0.5)
+      );
+      mesh.visible = sunk < 1 && (risen > 0.002 || fallen > 0);
+    }
+    station.risen = highest;
+  };
+
+  const pose = (since: number) => {
+    const z = stationZ(progress ?? 0) + DISTANCE;
+    // Felt as the trail lands.
+    const struck = since - HIT;
+    const jolt =
+      struck > 0 && struck < 0.6
+        ? Math.sin(struck * 42) * Math.exp(-struck * 9) * 0.12
+        : 0;
+
+    camera.position.set(eased.x * 1.6, EYE - eased.y * 0.7 + jolt, z);
+    camera.lookAt(eased.x * 0.3, GAZE + jolt * 0.6, z - DISTANCE);
     sky.target.position.set(0, 0, z - DISTANCE);
     sky.position.set(-7, 14, z - DISTANCE + 3);
     glow.target.position.set(0, 1, z - DISTANCE);
     glow.position.set(9, -5, z - DISTANCE + 5);
 
     // The horizon turns red as the failure comes closer.
-    const danger = smoothstep(progress ?? 0, last - 1.15, last - 0.1);
+    const danger = alone
+      ? unease
+      : smoothstep(progress ?? 0, last - 1.15, last - 0.1);
     horizonColor.lerpColors(trailLight, failLight, danger);
+    // Still on record once explained, but no longer the loudest thing.
+    if (alone)
+      crossMaterial.color.lerpColors(surface, failColor, 0.3 + unease * 0.4);
     glow.color.copy(horizonColor);
-    horizon.position.set(eased.x * 1.6, 4.2, z - 62);
+    horizon.position.set(eased.x * 1.6, 1.6, z - 62);
 
-    stations.forEach(({ group, letters: parts }, index) => {
+    stations.forEach((station, index) => {
+      const { group } = station;
       const away = z - group.position.z;
       group.visible = away > 0.5 && away < 84;
       if (!group.visible) return;
 
-      // Stand up on arrival, and part to let the viewer through.
-      const open = smoothstep(DISTANCE - 1 - away, 0, 17) ** 1.4;
-      const spread = 11 / group.scale.x;
-
-      for (const { mesh, x, y, side, order } of parts) {
-        const risen =
-          index === 0
-            ? easeOut((seconds - 0.1 - order * 0.45) / 1.1)
-            : easeOut((66 - away - order * 14) / 24);
-        const direction = side < 0 ? -1 : 1;
-
-        mesh.rotation.x = (risen - 1) * (Math.PI / 2);
-        mesh.rotation.y = -direction * open * 0.9;
-        mesh.position.set(
-          x + (side * 0.7 + direction) * open * spread,
-          lerp(0, y, risen),
-          0
-        );
-        mesh.visible = risen > 0.002;
-      }
+      stand(
+        station,
+        index === 0
+          ? ({ order }) => easeOut((struck - 0.5 - order * 0.4) / 1.05)
+          : ({ order }) => easeOut((66 - away - order * 14) / 24),
+        () => 0,
+        // Part to let the viewer through.
+        smoothstep(DISTANCE - 1 - away, 0, 17) ** 1.4
+      );
     });
+
+    // The trail comes from the right, so that side goes down first.
+    const goesDown = (start: number) => (letter: Letter) =>
+      (since - start - ((1 - letter.side) / 2) * FALL_SPREAD) / FALL;
+
+    if (opening) {
+      const delay = leaving ? 0.5 : 0.1;
+      opening.group.visible = struck < 2;
+      stand(
+        opening,
+        ({ order }) => easeOut((since - delay - order * 0.3) / 0.85),
+        goesDown(HIT)
+      );
+    }
+    if (leaving) {
+      const { station, from } = leaving;
+      stand(station, () => from, goesDown(0));
+      if (since > 2) {
+        scene.remove(station.group);
+        leaving = undefined;
+      }
+    }
   };
 
   const timer = new THREE.Timer();
@@ -522,37 +639,78 @@ transformed.y *= 1.0 + 1.3 * pow(max(wave, 0.0), 10.0);`
     eased.x = damp(eased.x, pointer.x, 3, delta);
     eased.y = damp(eased.y, pointer.y, 3, delta);
 
-    // The trail draws itself in, then stays just ahead of the viewer.
-    const arrived = clamp((progress + 0.5) / last, 0, 1);
-    trailUniforms.uDrawn.value = Math.max(
-      arrived * 1.12 * easeOut((seconds - 0.5) / 2.2),
-      trailUniforms.uDrawn.value
-    );
+    // Nobody who has scrolled on should wait for the opening.
+    if (progress > 0.25 && seconds - began < HIT) began = seconds - 100;
+    const since = seconds - began;
 
-    pose(seconds);
+    // The trail draws itself in, then stays just ahead of the viewer.
+    const arrived = alone ? 1 : clamp((progress + 0.5) / last, 0, 1);
+    drawn = Math.max(
+      arrived * 1.12 * easeOut((since - HIT + 0.12) / (alone ? 1.5 : 2.2)),
+      drawn
+    );
+    trailUniforms.uDrawn.value =
+      since < HIT - 0.12 ? held * (1 - easeOut(since / 0.7)) : drawn;
+    unease = damp(unease, since < HIT ? 1 : 0.12, since < HIT ? 5 : 2.4, delta);
+
+    pose(since);
     renderer.render(scene, camera);
 
     if (!ready) {
       ready = true;
       onReady();
     }
+    if (
+      alone &&
+      since > SETTLED &&
+      Math.hypot(eased.x - pointer.x, eased.y - pointer.y) < 0.002
+    )
+      renderer.setAnimationLoop(null);
   };
 
+  let shown = true;
+  const wake = () => renderer.setAnimationLoop(shown ? frame : null);
+
   resize();
-  const observer = new ResizeObserver(resize);
+  const observer = new ResizeObserver(() => {
+    resize();
+    wake();
+  });
   observer.observe(canvas);
-  renderer.setAnimationLoop(frame);
+  wake();
 
   return {
     setProgress: (value) => {
       target = clamp(value, 0, last);
     },
+    play: (next) => {
+      const replied = time.value - began > HIT + 0.5;
+      const [reply] = stations;
+      const [up, down] = replied ? [reply, opening] : [opening, reply];
+
+      [leaving?.station, down].forEach(
+        (station) => station && scene.remove(station.group)
+      );
+      leaving = up && { station: up, from: up.risen };
+      words = [next.reply, ...words.slice(1)];
+      excuse = next.excuse;
+      stations[0] = buildStation(next.reply, 0);
+      opening = buildStation(next.excuse, 0, excuseFront);
+      fit(stations[0]);
+      fit(opening);
+      held = trailUniforms.uDrawn.value;
+      drawn = 0;
+      began = time.value;
+      wake();
+    },
     setPointer: (x, y) => {
       pointer.x = x;
       pointer.y = y;
+      wake();
     },
     setVisible: (visible) => {
-      renderer.setAnimationLoop(visible ? frame : null);
+      shown = visible;
+      wake();
     },
     dispose: () => {
       renderer.setAnimationLoop(null);
@@ -562,7 +720,7 @@ transformed.y *= 1.0 + 1.3 * pow(max(wave, 0.0), 10.0);`
       crosses.dispose();
       floor.dispose();
       geometries.forEach((geometry) => geometry.dispose());
-      [front, failedFront, sides].forEach((material) => material.dispose());
+      [front, excuseFront, failedFront, sides].forEach((material) => material.dispose());
       [floor, horizon, ...trail, ...nodes].forEach(({ geometry }) =>
         geometry.dispose()
       );
@@ -574,6 +732,8 @@ transformed.y *= 1.0 + 1.3 * pow(max(wave, 0.0), 10.0);`
         material.dispose();
       });
       renderer.dispose();
+      // As on the stage: React reuses a canvas that is still there.
+      if (!canvas.isConnected) renderer.forceContextLoss();
     }
   };
 }

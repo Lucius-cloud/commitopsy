@@ -4,12 +4,13 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { createAppRouter } from "../src/app/router";
+import { EXCHANGES, MY_MACHINE, sentence } from "../src/pages/landing/excuses";
 import letters from "../src/pages/landing/letters.json";
 import { signedOut, type Replies } from "./fixtures";
 
 const SIGN_IN = "POST /api/auth/sign-in/social";
 
-function open(api: Replies) {
+function open(api: Replies, path = "/") {
   const sent: unknown[] = [];
 
   vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
@@ -20,7 +21,7 @@ function open(api: Replies) {
   });
   render(
     <RouterProvider
-      router={createAppRouter(createMemoryHistory({ initialEntries: ["/"] }))}
+      router={createAppRouter(createMemoryHistory({ initialEntries: [path] }))}
     />
   );
   return sent;
@@ -43,8 +44,29 @@ it("shows the whole story to signed-out visitors without WebGL", async () => {
 
   // The scene can only draw the letters that were baked for it.
   const available = new Set([...Object.keys(letters.glyphs), " "]);
-  for (const text of chapters.slice(0, 5)) {
+  const spoken = [
+    MY_MACHINE,
+    ...EXCHANGES.flatMap(({ excuse, reply }) => [excuse, reply])
+  ].flatMap(({ wide, tall }) => [wide.join(" "), tall.join(" ")]);
+  for (const text of [...chapters.slice(0, 5), ...spoken]) {
     expect([...text!].filter((letter) => !available.has(letter))).toEqual([]);
+  }
+});
+
+it("answers each excuse on the sign-in page, then starts over", async () => {
+  const user = userEvent.setup();
+  open(signedOut, "/sign-in?expired=true");
+
+  await screen.findByRole("heading", {
+    level: 1,
+    name: "Sign in to see what changed"
+  });
+  expect(screen.getByRole("status")).toHaveTextContent("Your session ended.");
+
+  for (const { excuse, reply } of [...EXCHANGES, EXCHANGES[0]!]) {
+    expect(screen.getByText(`“${sentence(excuse)}”`)).toBeInTheDocument();
+    expect(screen.getByText(sentence(reply))).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Try another excuse" }));
   }
 });
 

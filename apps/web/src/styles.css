@@ -162,6 +162,26 @@
   }
 }
 
+/* An excuse, crossed out by the trail as it scrolls into view. */
+@utility struck {
+  text-decoration: none;
+  background: linear-gradient(var(--trail), var(--trail)) no-repeat 0 58% / 100% 4px;
+
+  @supports (animation-timeline: view()) {
+    @media (prefers-reduced-motion: no-preference) {
+      animation: strike linear both;
+      animation-timeline: view();
+      animation-range: entry 100% cover 45%;
+    }
+  }
+}
+
+@keyframes strike {
+  from {
+    background-size: 0 4px;
+  }
+}
+
 /* Draws a line across the page as it scrolls into view. */
 @utility line-travel {
   @supports (animation-timeline: view()) {

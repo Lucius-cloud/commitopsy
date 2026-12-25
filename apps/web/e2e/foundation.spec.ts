@@ -129,7 +129,7 @@ const manyRepositories = [
 
 const screens: Array<[string, string, Replies, string]> = [
   ["landing page", "/", signedOut, "Every outage leaves a trail"],
-  ["sign-in", "/sign-in?expired=true", signedOut, "Every outage"],
+  ["sign-in", "/sign-in?expired=true", signedOut, "Sign in to see"],
   [
     "empty workspace",
     "/",
@@ -377,10 +377,8 @@ test("the landing scene follows scrolling and stays readable", async ({
   expect(errors).toEqual([]);
 });
 
-test("the stage draws the records, then rests", async ({ page }) => {
-  const errors: string[] = [];
-  page.on("pageerror", ({ message }) => errors.push(message));
-  await page.addInitScript(() => {
+const countFrames = (page: Page) =>
+  page.addInitScript(() => {
     const request = window.requestAnimationFrame.bind(window);
     let frames = 0;
     window.requestAnimationFrame = (callback) => {
@@ -389,6 +387,52 @@ test("the stage draws the records, then rests", async ({ page }) => {
       return request(callback);
     };
   });
+
+/** An open tab must not keep the graphics card busy. */
+const expectRest = async (page: Page) => {
+  const frames = () =>
+    page.evaluate(() => document.documentElement.dataset.frames);
+
+  await expect(async () => {
+    const before = await frames();
+    await page.waitForTimeout(400);
+    expect(await frames()).toBe(before);
+  }).toPass({ timeout: 25_000 });
+};
+
+test("the sign-in scene takes another excuse at any time, then rests", async ({
+  page
+}) => {
+  const errors: string[] = [];
+  page.on("pageerror", ({ message }) => errors.push(message));
+  await countFrames(page);
+  await stub(page, signedOut);
+  await page.goto("/sign-in");
+  await expect(page.locator("canvas")).toHaveCSS("opacity", "1", {
+    timeout: 20_000
+  });
+
+  const another = page.getByRole("button", { name: "Try another excuse" });
+  await another.click();
+  await another.click();
+  await expect(page.getByText("So is rm -rf.")).toBeAttached();
+
+  await expectRest(page);
+  const resting = await page.evaluate(
+    () => document.documentElement.dataset.frames
+  );
+  await another.click();
+  await expect(page.locator("html")).not.toHaveAttribute(
+    "data-frames",
+    resting!
+  );
+  expect(errors).toEqual([]);
+});
+
+test("the stage draws the records, then rests", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", ({ message }) => errors.push(message));
+  await countFrames(page);
   await stub(
     page,
     replies({ [INVESTIGATION]: [200, { investigation: investigation() }] })
@@ -400,13 +444,6 @@ test("the stage draws the records, then rests", async ({ page }) => {
   });
   await expect(page.getByText("First failure", { exact: true })).toBeVisible();
 
-  // An open tab must not keep the graphics card busy.
-  const frames = () =>
-    page.evaluate(() => document.documentElement.dataset.frames);
-  await expect(async () => {
-    const before = await frames();
-    await page.waitForTimeout(400);
-    expect(await frames()).toBe(before);
-  }).toPass({ timeout: 20_000 });
+  await expectRest(page);
   expect(errors).toEqual([]);
 });

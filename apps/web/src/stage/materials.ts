@@ -74,7 +74,9 @@ ${finish}`
 export const glowMaterial = (
   uniforms: TrailUniforms,
   color: THREE.Color,
-  flat: boolean
+  flat: boolean,
+  /** Fades out before the trail ends, where that end is close to the viewer. */
+  taper = false
 ) =>
   new THREE.ShaderMaterial({
     transparent: true,
@@ -90,6 +92,7 @@ void main() {
       : "pow(vFacing, 3.0) * 0.26"
   };
   float end = 1.0 - smoothstep(uDrawn - 0.006, uDrawn, vAt.x);
+  ${taper ? "end *= 1.0 - smoothstep(0.82, 1.0, vAt.x);" : ""}
   float light = shape * end * (1.0 - gap() * 0.75) * (1.0 + pulse() * 1.6);
   gl_FragColor = vec4(uColor * light * clear(), 1.0);
 ${finish}`

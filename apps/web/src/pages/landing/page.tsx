@@ -1,13 +1,15 @@
 import clsx from "clsx";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
 import { describeError } from "../../api/client";
 import { useSignIn } from "../../auth/use-sign-in";
 import { Button } from "../../ui/button";
 import { Logo } from "../../ui/logo";
+import { GitHubMark } from "../../ui/github-mark";
 import { Example } from "./example";
-import type { Scene, Words } from "./scene";
+import { MY_MACHINE, sentence, type Words } from "./excuses";
+import { useScene } from "./use-scene";
 
 interface Chapter extends Words {
   title: string;
@@ -54,12 +56,6 @@ const CHAPTERS: Chapter[] = [
 /** Screens of scrolling per chapter. The CSS below uses the same number. */
 const CHAPTER_SCREENS = 1.7;
 
-type Mode = "waiting" | "scene" | "still";
-
-const wantsStill = () =>
-  window.matchMedia("(prefers-reduced-motion: reduce)").matches ||
-  typeof WebGL2RenderingContext === "undefined";
-
 export function LandingPage() {
   return (
     // The scene is lit for the dark, so the page is dark in either theme.
@@ -77,7 +73,10 @@ export function LandingPage() {
         <Certainty />
         <Setup />
         <section className="flex min-h-[80svh] flex-col items-center justify-center px-4 py-24 text-center">
-          <h2 className="text-monument">Find what changed.</h2>
+          <p className="text-xl text-ink-soft">
+            <s className="struck">“Let’s just restart it.”</s>
+          </p>
+          <h2 className="mt-6 text-monument">Find what changed.</h2>
           <div className="mt-10">
             <SignIn label="Sign in with GitHub" primary />
           </div>
@@ -100,82 +99,45 @@ function SignIn({ label, primary }: { label: string; primary?: boolean }) {
         })
       }
     >
+      {primary ? <GitHubMark /> : null}
       {signIn.leaving ? "Opening GitHub…" : label}
     </Button>
   );
 }
 
+/** How many chapters have been scrolled past. */
+const progressOf = (surface: HTMLCanvasElement) =>
+  -surface.closest("section")!.getBoundingClientRect().top /
+  (surface.clientHeight * CHAPTER_SCREENS);
+
 function Journey() {
-  const [mode, setMode] = useState<Mode>(() =>
-    wantsStill() ? "still" : "waiting"
-  );
+  const { mode, canvas, scene } = useScene(CHAPTERS, MY_MACHINE, progressOf);
   const [active, setActive] = useState(0);
-  const root = useRef<HTMLElement>(null);
-  const canvas = useRef<HTMLCanvasElement>(null);
   const still = mode === "still";
 
   useEffect(() => {
-    const section = root.current;
     const surface = canvas.current;
-    if (still || !section || !surface) return;
+    if (mode !== "scene" || !surface) return;
 
-    let scene: Scene | undefined;
-    let gone = false;
     const listeners = new AbortController();
     const { signal } = listeners;
-
     const follow = () => {
-      const progress =
-        -section.getBoundingClientRect().top /
-        (surface.clientHeight * CHAPTER_SCREENS);
+      const progress = progressOf(surface);
 
-      scene?.setProgress(progress);
+      scene.current?.setProgress(progress);
       setActive(
         Math.min(Math.max(Math.round(progress), 0), CHAPTERS.length - 1)
       );
     };
-    const visibility = new IntersectionObserver(([entry]) =>
-      scene?.setVisible(entry?.isIntersecting ?? true)
-    );
 
-    import("./scene")
-      .then(({ createScene }) => {
-        if (gone) return;
-        scene = createScene(surface, CHAPTERS, () => setMode("scene"));
-        follow();
-        window.addEventListener("scroll", follow, { passive: true, signal });
-        window.addEventListener("resize", follow, { signal });
-        if (window.matchMedia("(hover: hover) and (pointer: fine)").matches) {
-          window.addEventListener(
-            "pointermove",
-            ({ clientX, clientY }) =>
-              scene?.setPointer(
-                (clientX / window.innerWidth) * 2 - 1,
-                (clientY / window.innerHeight) * 2 - 1
-              ),
-            { passive: true, signal }
-          );
-        }
-        // A lost graphics context leaves an empty canvas behind.
-        surface.addEventListener("webglcontextlost", () => setMode("still"), {
-          signal
-        });
-        visibility.observe(surface);
-      })
-      .catch(() => {
-        if (!gone) setMode("still");
-      });
-
-    return () => {
-      gone = true;
-      listeners.abort();
-      visibility.disconnect();
-      scene?.dispose();
-    };
-  }, [still]);
+    follow();
+    window.addEventListener("scroll", follow, { passive: true, signal });
+    window.addEventListener("resize", follow, { signal });
+    return () => listeners.abort();
+  }, [mode, canvas, scene]);
 
   return (
-    <section ref={root} aria-label="How an incident unfolds" className="relative">
+    <section aria-label="How an incident unfolds" className="relative">
       {still ? null : (
         <div className="sticky top-0 h-svh">
           <canvas
@@ -201,6 +163,11 @@ function Journey() {
                 still ? "min-h-svh justify-center py-24" : "h-[170svh]"
               )}
             >
+              {still && index === 0 ? (
+                <p className="mb-6 text-xl text-ink-soft">
+                  <s className="struck">“{sentence(MY_MACHINE)}”</s>
+                </p>
+              ) : null}
               <Heading
                 className={clsx(
                   "text-monument",
