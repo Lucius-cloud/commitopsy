@@ -10,6 +10,7 @@ import {
   type TrailUniforms
 } from "./materials";
 import type { StageModel } from "./model";
+import { createSpace, STARS } from "./space";
 
 /*
  * Recorded data standing on the landing page's ground, under the same light.
@@ -176,7 +177,20 @@ export function createStage(
   });
   floor.rotation.x = -Math.PI / 2;
   floor.position.set(0, -0.02, -110);
-  scene.add(horizon, floor);
+  const space = createSpace({
+    distance: 262,
+    radius: 34,
+    surface,
+    ink: token("ink"),
+    light: horizonColor,
+    scale: renderer.getPixelRatio()
+  });
+  space.group.position.set(0, 2, DISTANCE - 262);
+  space.setQuiet(true);
+  camera.layers.enable(STARS);
+  // The mirror copies the camera, which sees the stars.
+  floor.getReflectionCamera(camera).layers.disable(STARS);
+  scene.add(horizon, floor, space.group);
 
   // ---------------------------------------------------------------------------
   // Data
@@ -442,6 +456,9 @@ export function createStage(
     // Keeps the framing of the band, and adds sky above it.
     camera.setViewOffset(wide, framed, 0, framed - high, wide, high);
 
+    // Up on the right, where titles seldom reach. Narrow screens lose it.
+    space.planet.position.set(Math.min(camera.aspect * 34, 150), 40, 0);
+
     // The nearest row lines up with the page's text.
     const next = (band.clientWidth / framed) * BAND_UNITS;
     if (Math.abs(next - width) > 0.05) {
@@ -552,6 +569,7 @@ export function createStage(
       floor.geometry.dispose();
       floor.dispose();
       horizon.geometry.dispose();
+      space.dispose();
       horizon.material.dispose();
       renderer.dispose();
       // Browsers allow only a few contexts, so a page that is gone gives its

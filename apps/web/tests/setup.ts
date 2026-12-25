@@ -12,6 +12,13 @@ window.matchMedia = () =>
     removeEventListener: () => {}
   }) as unknown as MediaQueryList;
 window.scrollTo = () => {};
+// jsdom draws nothing and has no sizes to observe.
+HTMLCanvasElement.prototype.getContext = () => null;
+window.ResizeObserver ??= class {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+};
 
 // The first test to open a page also waits for its code to load.
 configure({ asyncUtilTimeout: 12_000 });

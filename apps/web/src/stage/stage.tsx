@@ -88,7 +88,7 @@ export function Stage({
   return (
     <div
       data-theme="dark"
-      className="stage-sky relative left-1/2 w-[100cqw] -translate-x-1/2 bg-surface text-ink"
+      className="stage-sky relative left-1/2 w-[100cqw] -translate-x-1/2 text-ink in-[[data-theme=light]]:bg-surface"
     >
       <canvas
         ref={canvas}

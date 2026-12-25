@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import type { Me, Workspace } from "../api/contracts";
 import { signOut } from "../api/queries";
 import { Logo } from "../ui/logo";
+import { Sky } from "../ui/sky";
 import {
   MenuGroup,
   MenuItem,
@@ -35,6 +36,7 @@ export function Shell({
 }) {
   return (
     <>
+      <Sky />
       <a
         href="#content"
         className="sr-only z-30 rounded bg-raised px-4 py-3 focus:not-sr-only focus:fixed focus:top-2 focus:left-2"

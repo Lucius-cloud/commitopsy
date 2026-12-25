@@ -116,6 +116,21 @@ export function describeIncidents({ incidents, page }: IncidentPage): Lane {
   };
 }
 
+/** One dry line under the headline. Says only what the records support. */
+export function remark(
+  endpoints: Endpoint[] | undefined,
+  incidents: Lane | undefined
+): string | null {
+  if (!endpoints || !incidents) return null;
+  if (incidents.state === "failing")
+    return "Start with what arrived last. Then try to prove yourself wrong.";
+  if (endpoints.length === 0)
+    return "Nothing to watch yet. I’m good, not psychic.";
+  if (!endpoints.some(({ enabled }) => enabled))
+    return "Every check is paused. Bold strategy.";
+  return "No open incidents. I’ll stay suspicious.";
+}
+
 export function headline(
   changes: Lane | undefined,
   health: Lane | undefined,

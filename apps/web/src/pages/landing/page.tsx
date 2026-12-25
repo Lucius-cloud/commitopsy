@@ -8,7 +8,9 @@ import { Button } from "../../ui/button";
 import { Logo } from "../../ui/logo";
 import { GitHubMark } from "../../ui/github-mark";
 import { Example } from "./example";
-import { MY_MACHINE, sentence, type Words } from "./excuses";
+import { Sky } from "../../ui/sky";
+import { TypedLoop } from "../../ui/typed";
+import { MY_MACHINE, REMARKS, sentence, type Words } from "./excuses";
 import { useScene } from "./use-scene";
 
 interface Chapter extends Words {
@@ -22,7 +24,7 @@ const CHAPTERS: Chapter[] = [
     wide: ["Every outage", "leaves a trail."],
     tall: ["Every", "outage", "leaves", "a trail."],
     caption:
-      "Commitopsy finds what changed before your deployment broke, and shows how far the evidence really goes."
+      "Commitopsy finds what changed right before it broke."
   },
   {
     title: "A commit.",
@@ -59,7 +61,8 @@ const CHAPTER_SCREENS = 1.7;
 export function LandingPage() {
   return (
     // The scene is lit for the dark, so the page is dark in either theme.
-    <div data-theme="dark" className="bg-surface text-ink">
+    <div data-theme="dark" className="relative isolate bg-surface text-ink">
+      <Sky />
       <title>Commitopsy – Every outage leaves a trail</title>
       <header className="absolute inset-x-0 top-0 z-10">
         <div className="mx-auto flex h-20 max-w-6xl items-center justify-between px-4 md:px-8">
@@ -148,7 +151,7 @@ function Journey() {
               mode === "waiting" && "opacity-0"
             )}
           />
-          <div className="absolute inset-x-0 bottom-0 h-[30%] bg-linear-to-t from-surface from-55% to-transparent" />
+          <div className="absolute inset-x-0 bottom-0 h-[44%] md:h-[36%] bg-linear-to-t from-surface from-65% to-transparent" />
         </div>
       )}
       <div className={clsx("relative", !still && "-mt-[100svh]")}>
@@ -187,6 +190,9 @@ function Journey() {
                   !still && active !== index && "pointer-events-none opacity-0"
                 )}
               >
+                {index === 0 ? (
+                  <TypedLoop lines={REMARKS} className="mb-1 min-h-18 text-xl font-semibold sm:min-h-0" />
+                ) : null}
                 <p className="text-lg text-pretty">{caption}</p>
                 {index === 0 ? (
                   <div className="mt-6 flex flex-wrap items-center justify-center gap-x-6 gap-y-3">

@@ -13,14 +13,16 @@ import {
   nodeMaterial,
   type TrailUniforms
 } from "../../stage/materials";
+import { seeded } from "../../stage/random";
+import { createSpace, STARS } from "../../stage/space";
 
 /*
  * The product's own drawing, at full size. Time runs into the distance.
  * Every tick on the ground is a health check, and the trail is evidence. It is
  * dashed where only a commit matches, and it stops before the failure.
  *
- * It opens on an excuse. The trail arrives, knocks it over, and what the
- * evidence says stands up in its place.
+ * It opens on an excuse. The trail arrives as a comet and wipes it out letter
+ * by letter, and what the evidence says pops up in its place.
  */
 
 const SPACING = 60;
@@ -32,29 +34,40 @@ const GAZE = 1.7;
 const DEPTH = 0.24;
 const LEADING = 0.98;
 
-/** Seconds into an exchange when the trail reaches the excuse. */
-const HIT = 2.1;
-const FALL = 0.62;
-/** From the first letter falling to the last. */
-const FALL_SPREAD = 0.42;
+/** Seconds into an exchange when the comet reaches the excuse. */
+const HIT = 2.2;
+/** Time for one letter to go, and from the first going to the last. */
+const ERASE = 0.24;
+const ERASE_SPREAD = 0.5;
+/** Time for one letter to appear, and from the first appearing to the last. */
+const POP = 0.5;
+const POP_SPREAD = 0.75;
+/** Seconds the dust of a letter hangs around, and specks per letter. */
+const DUST = 1.3;
+const SPECKS = 18;
 /** A lone exchange stops drawing once everything has settled. */
 const SETTLED = 5;
 
-const { clamp, damp, smoothstep, lerp } = THREE.MathUtils;
+const { clamp, damp, smoothstep } = THREE.MathUtils;
 const easeOut = (t: number) => 1 - (1 - clamp(t, 0, 1)) ** 4;
-/** Falls with gravity, then rocks once. */
-const topple = (t: number) =>
-  t < 0.72
-    ? (t / 0.72) ** 2
-    : 1 - Math.sin(clamp((t - 0.72) / 0.28, 0, 1) * Math.PI) * 0.07;
+/** Grows past its size, then settles. */
+const pop = (t: number) => {
+  const left = 1 - clamp(t, 0, 1);
+  return 1 - left ** 3 * (1 + 3.6 * (left - 1));
+};
+/** Swells for a moment, then is gone. */
+const vanish = (t: number) =>
+  t < 0.3 ? 1 + (t / 0.3) * 0.14 : 1.14 * (1 - ((t - 0.3) / 0.7) ** 2);
 const stationZ = (index: number) => -index * SPACING;
 
 interface Letter {
   mesh: THREE.Mesh;
   x: number;
   y: number;
-  /** -1 to 1 from the middle of the words, for order and parting. */
+  width: number;
+  /** -1 to 1 from the middle of the words, for erasing and parting. */
   side: number;
+  /** 0 to 1 in reading order. */
   order: number;
 }
 
@@ -63,8 +76,8 @@ interface Station {
   letters: Letter[];
   width: number;
   height: number;
-  /** How far up the words were when last drawn, from 0 to 1. */
-  risen: number;
+  /** The size of the letters when last drawn. */
+  shown: number;
 }
 
 function createFont() {
@@ -120,7 +133,7 @@ export function createScene(
   scene.fog = new THREE.Fog(surface, 26, 84);
   scene.background = surface;
 
-  const camera = new THREE.PerspectiveCamera(VIEW_ANGLE, 1, 0.1, 120);
+  const camera = new THREE.PerspectiveCamera(VIEW_ANGLE, 1, 0.1, 140);
   const last = words.length - 1;
   const failure = stationZ(last);
   const alone = last === 0;
@@ -144,7 +157,19 @@ export function createScene(
     new THREE.PlaneGeometry(190, 60),
     horizonMaterial(horizonColor)
   );
-  scene.add(horizon);
+  const space = createSpace({
+    distance: 96,
+    radius: 21,
+    surface,
+    ink,
+    light: horizonColor,
+    scale: renderer.getPixelRatio(),
+    ...(alone ? {} : { dust: { from: 12, to: failure - 60, parent: scene } })
+  });
+  // Only its edge clears the horizon, behind the right half of the words.
+  space.planet.position.set(17, -7, 0);
+  camera.layers.enable(STARS);
+  scene.add(horizon, space.group);
 
   // ---------------------------------------------------------------------------
   // Ground
@@ -157,6 +182,8 @@ export function createScene(
   floor.rotation.x = -Math.PI / 2;
   floor.position.set(0, -0.02, failure / 2);
   scene.add(floor);
+  // The mirror copies the camera, which sees the stars.
+  floor.getReflectionCamera(camera).layers.disable(STARS);
 
   // ---------------------------------------------------------------------------
   // Words
@@ -222,7 +249,14 @@ export function createScene(
 
         const mesh = new THREE.Mesh(geometryOf(character), [material, sides]);
         group.add(mesh);
-        placed.push({ mesh, x, y, side: 0, order: 0 });
+        placed.push({
+          mesh,
+          x,
+          y,
+          width: glyph.ha / letters.resolution,
+          side: 0,
+          order: 0
+        });
         x +=
           (glyph.ha + (kerning[character + (line[position + 1] ?? "")] ?? 0)) /
           letters.resolution;
@@ -234,12 +268,10 @@ export function createScene(
       });
     });
 
-    for (const letter of placed) {
+    placed.forEach((letter, position) => {
       letter.side = clamp((letter.x + 0.25) / (width / 2), -1, 1);
-      letter.order =
-        (letter.side + 1) / 2 +
-        ((lines.length - 1) * LEADING - letter.y) * 0.35;
-    }
+      letter.order = position / Math.max(placed.length - 1, 1);
+    });
 
     group.position.z = stationZ(index);
     scene.add(group);
@@ -249,7 +281,7 @@ export function createScene(
       letters: placed,
       width,
       height: (lines.length - 1) * LEADING + lift + 0.7,
-      risen: 0
+      shown: 0
     };
   };
 
@@ -381,6 +413,99 @@ export function createScene(
     }
   });
 
+  const comet = new THREE.Group();
+  nodes.forEach(({ geometry, material }, halo) => {
+    const part = new THREE.Mesh(geometry, material);
+    part.scale.setScalar(halo ? 1.15 : 0.62);
+    comet.add(part);
+  });
+  scene.add(comet);
+
+  /** What is left of each letter as it goes, carried along by the comet. */
+  const dustMaterial = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    uniforms: {
+      uInk: { value: ink },
+      uLight: { value: trailLight },
+      uSince: { value: 0 },
+      uScale: { value: renderer.getPixelRatio() }
+    },
+    vertexShader: /* glsl */ `
+attribute vec3 aSpeed;
+attribute vec2 aStart;
+uniform float uSince;
+uniform float uScale;
+varying float vShine;
+varying float vHue;
+void main() {
+  float t = (uSince - aStart.x) / ${DUST.toFixed(1)};
+  float alive = step(0.0, t) * step(t, 1.0);
+  // Quick at first, then drifting.
+  vec3 place = position + aSpeed * (1.0 - pow(1.0 - clamp(t, 0.0, 1.0), 2.5));
+  vec4 view = modelViewMatrix * vec4(place, 1.0);
+  vShine = alive * pow(1.0 - clamp(t, 0.0, 1.0), 1.6);
+  vHue = aStart.y;
+  gl_PointSize = alive * uScale * (2.0 + aStart.y * 5.0);
+  gl_Position = projectionMatrix * view;
+}`,
+    fragmentShader: /* glsl */ `
+uniform vec3 uInk;
+uniform vec3 uLight;
+varying float vShine;
+varying float vHue;
+void main() {
+  float shape = pow(max(1.0 - length(gl_PointCoord - 0.5) * 2.0, 0.0), 1.4);
+  gl_FragColor = vec4(mix(uLight, uInk, vHue) * shape * vShine, 1.0);
+  #include <colorspace_fragment>
+}`
+  });
+
+  /** When the comet passes a letter, counted from the first it passes. */
+  const passes = ({ side }: Letter) => ((1 - side) / 2) * ERASE_SPREAD;
+
+  const addDust = ({ group, letters: parts }: Station) => {
+    const random = seeded(parts.length);
+    const around = (size: number) => (random() - 0.5) * size;
+    const values = parts.flatMap((letter) =>
+      Array.from({ length: SPECKS }, () => ({
+        place: [
+          letter.x + random() * letter.width,
+          letter.y + random() * 0.6,
+          random() * DEPTH
+        ],
+        speed: [-0.25 - random() * 0.9, around(0.8) + 0.12, around(0.9)],
+        start: [passes(letter) + random() * ERASE, random()]
+      }))
+    );
+    const geometry = new THREE.BufferGeometry()
+      .setAttribute(
+        "position",
+        new THREE.Float32BufferAttribute(values.flatMap(({ place }) => place), 3)
+      )
+      .setAttribute(
+        "aSpeed",
+        new THREE.Float32BufferAttribute(values.flatMap(({ speed }) => speed), 3)
+      )
+      .setAttribute(
+        "aStart",
+        new THREE.Float32BufferAttribute(values.flatMap(({ start }) => start), 2)
+      );
+    const dust = new THREE.Points(geometry, dustMaterial);
+    dust.frustumCulled = false;
+    group.add(dust);
+  };
+
+  const remove = (station: Station | undefined) => {
+    if (!station) return;
+    scene.remove(station.group);
+    // Letters share their geometry. The dust is its own.
+    station.group.traverse((part) => {
+      if (part instanceof THREE.Points) part.geometry.dispose();
+    });
+  };
+
   // ---------------------------------------------------------------------------
   // Health checks: ticks, then crosses once they fail
   // ---------------------------------------------------------------------------
@@ -474,12 +599,11 @@ transformed.y *= 1.0 + 1.3 * pow(max(wave, 0.0), 10.0);`
     const isTall = camera.aspect < 0.9;
     if (isTall !== tall) {
       tall = isTall;
-      [...stations, opening, leaving?.station].forEach(
-        (station) => station && scene.remove(station.group)
-      );
+      [...stations, opening, leaving?.station].forEach(remove);
       leaving = undefined;
       stations = words.map((entry, index) => buildStation(entry, index));
       opening = buildStation(excuse, 0, excuseFront);
+      addDust(opening);
     }
     [...stations, opening, leaving?.station].forEach(fit);
   };
@@ -519,52 +643,39 @@ transformed.y *= 1.0 + 1.3 * pow(max(wave, 0.0), 10.0);`
     return whole + smoothstep(value - whole, 0.1, 0.94);
   };
 
-  /** `rise` and `fall` go from 0 to 1 for a letter's place in the order. */
-  const stand = (
+  /** `size` is of one letter, and `open` how far they have parted. */
+  const show = (
     station: Station,
-    rise: (letter: Letter) => number,
-    fall: (letter: Letter) => number,
+    size: (letter: Letter) => number,
     open = 0
   ) => {
     const spread = 11 / station.group.scale.x;
-    let highest = 0;
+    station.shown = 0;
 
     for (const letter of station.letters) {
-      const { mesh, x, y, side, order } = letter;
-      const fallen = topple(clamp(fall(letter), 0, 1));
-      const risen = rise(letter) * (1 - fallen);
+      const { mesh, x, y, width, side } = letter;
+      const grown = Math.max(size(letter), 0);
       const direction = side < 0 ? -1 : 1;
-      // Down flat, then through the floor.
-      const sunk = smoothstep(fall(letter), 1.15, 1.9);
-      const twist = Math.sin(x * 12.9 + order * 78.2) * fallen;
 
-      highest = Math.max(highest, risen);
-      mesh.rotation.set(
-        (risen - 1) * (Math.PI / 2),
-        -direction * open * 0.9,
-        twist * 0.35
-      );
+      station.shown = Math.max(station.shown, Math.min(grown, 1));
+      mesh.visible = grown > 0.01;
+      // From its middle, not the corner it is drawn from.
+      mesh.scale.setScalar(Math.max(grown, 0.01));
+      mesh.rotation.y = -direction * open * 0.9;
       mesh.position.set(
-        x + (side * 0.7 + direction) * open * spread + twist * 0.12,
-        lerp(0, y, risen) - sunk * 0.5,
-        -fallen * (0.25 + y * 0.5)
+        x + ((1 - grown) * width) / 2 + (side * 0.7 + direction) * open * spread,
+        y + (1 - grown) * 0.3,
+        0
       );
-      mesh.visible = sunk < 1 && (risen > 0.002 || fallen > 0);
     }
-    station.risen = highest;
   };
 
   const pose = (since: number) => {
     const z = stationZ(progress ?? 0) + DISTANCE;
-    // Felt as the trail lands.
     const struck = since - HIT;
-    const jolt =
-      struck > 0 && struck < 0.6
-        ? Math.sin(struck * 42) * Math.exp(-struck * 9) * 0.12
-        : 0;
 
-    camera.position.set(eased.x * 1.6, EYE - eased.y * 0.7 + jolt, z);
-    camera.lookAt(eased.x * 0.3, GAZE + jolt * 0.6, z - DISTANCE);
+    camera.position.set(eased.x * 1.6, EYE - eased.y * 0.7, z);
+    camera.lookAt(eased.x * 0.3, GAZE, z - DISTANCE);
     sky.target.position.set(0, 0, z - DISTANCE);
     sky.position.set(-7, 14, z - DISTANCE + 3);
     glow.target.position.set(0, 1, z - DISTANCE);
@@ -580,6 +691,7 @@ transformed.y *= 1.0 + 1.3 * pow(max(wave, 0.0), 10.0);`
       crossMaterial.color.lerpColors(surface, failColor, 0.3 + unease * 0.4);
     glow.color.copy(horizonColor);
     horizon.position.set(eased.x * 1.6, 1.6, z - 62);
+    space.group.position.set(eased.x * 1.6, 1, z - 96);
 
     stations.forEach((station, index) => {
       const { group } = station;
@@ -587,38 +699,44 @@ transformed.y *= 1.0 + 1.3 * pow(max(wave, 0.0), 10.0);`
       group.visible = away > 0.5 && away < 84;
       if (!group.visible) return;
 
-      stand(
+      show(
         station,
         index === 0
-          ? ({ order }) => easeOut((struck - 0.5 - order * 0.4) / 1.05)
-          : ({ order }) => easeOut((66 - away - order * 14) / 24),
-        () => 0,
+          ? ({ order }) => pop((struck - 0.45 - order * POP_SPREAD) / POP)
+          : ({ order }) => pop((62 - away - order * 16) / 14),
         // Part to let the viewer through.
         smoothstep(DISTANCE - 1 - away, 0, 17) ** 1.4
       );
     });
 
-    // The trail comes from the right, so that side goes down first.
-    const goesDown = (start: number) => (letter: Letter) =>
-      (since - start - ((1 - letter.side) / 2) * FALL_SPREAD) / FALL;
+    // The comet comes from the right, like a finger on the backspace key.
+    const erased = (start: number) => (letter: Letter) =>
+      vanish(clamp((since - start - passes(letter)) / ERASE, 0, 1));
 
+    dustMaterial.uniforms.uSince!.value = struck;
     if (opening) {
-      const delay = leaving ? 0.5 : 0.1;
-      opening.group.visible = struck < 2;
-      stand(
-        opening,
-        ({ order }) => easeOut((since - delay - order * 0.3) / 0.85),
-        goesDown(HIT)
+      const delay = leaving ? 0.6 : 0.15;
+      const gone = erased(HIT);
+      opening.group.visible = struck < ERASE_SPREAD + ERASE + DUST;
+      show(opening, (letter) =>
+        struck > 0
+          ? gone(letter)
+          : pop((since - delay - letter.order * POP_SPREAD) / POP)
       );
     }
     if (leaving) {
       const { station, from } = leaving;
-      stand(station, () => from, goesDown(0));
-      if (since > 2) {
-        scene.remove(station.group);
+      const gone = erased(0);
+      show(station, (letter) => from * gone(letter));
+      if (since > 1) {
+        remove(station);
         leaving = undefined;
       }
     }
+
+    const tip = clamp(trailUniforms.uDrawn.value, 0, 1);
+    comet.visible = tip > 0.004;
+    curve.getPointAt(tip, comet.position);
   };
 
   const timer = new THREE.Timer();
@@ -653,6 +771,7 @@ transformed.y *= 1.0 + 1.3 * pow(max(wave, 0.0), 10.0);`
       since < HIT - 0.12 ? held * (1 - easeOut(since / 0.7)) : drawn;
     unease = damp(unease, since < HIT ? 1 : 0.12, since < HIT ? 5 : 2.4, delta);
 
+    space.setTime(alone ? 0 : seconds);
     pose(since);
     renderer.render(scene, camera);
 
@@ -688,14 +807,13 @@ transformed.y *= 1.0 + 1.3 * pow(max(wave, 0.0), 10.0);`
       const [reply] = stations;
       const [up, down] = replied ? [reply, opening] : [opening, reply];
 
-      [leaving?.station, down].forEach(
-        (station) => station && scene.remove(station.group)
-      );
-      leaving = up && { station: up, from: up.risen };
+      [leaving?.station, down].forEach(remove);
+      leaving = up && { station: up, from: up.shown };
       words = [next.reply, ...words.slice(1)];
       excuse = next.excuse;
       stations[0] = buildStation(next.reply, 0);
       opening = buildStation(next.excuse, 0, excuseFront);
+      addDust(opening);
       fit(stations[0]);
       fit(opening);
       held = trailUniforms.uDrawn.value;
@@ -720,6 +838,9 @@ transformed.y *= 1.0 + 1.3 * pow(max(wave, 0.0), 10.0);`
       crosses.dispose();
       floor.dispose();
       geometries.forEach((geometry) => geometry.dispose());
+      [opening, leaving?.station].forEach(remove);
+      dustMaterial.dispose();
+      space.dispose();
       [front, excuseFront, failedFront, sides].forEach((material) => material.dispose());
       [floor, horizon, ...trail, ...nodes].forEach(({ geometry }) =>
         geometry.dispose()

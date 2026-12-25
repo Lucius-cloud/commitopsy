@@ -32,21 +32,22 @@
 
 [data-theme="dark"] {
   color-scheme: dark;
-  --surface: #0b1615;
-  --raised: #13221f;
-  --hover: #1c302c;
-  --line: #28403b;
-  --line-strong: #6f8984;
-  --ink: #e6eeec;
-  --ink-soft: #9db0ad;
+  /* A night sky rather than black, so the stars have somewhere to be. */
+  --surface: #090d17;
+  --raised: #111828;
+  --hover: #1b2438;
+  --line: #28334b;
+  --line-strong: #7784a3;
+  --ink: #e9ecf5;
+  --ink-soft: #a3adc4;
   --fail: #f07a68;
   --trail: #8d9af5;
   --trail-hover: #a5b0f8;
-  --on-trail: #0b1615;
+  --on-trail: #090d17;
   --backdrop: rgb(0 0 0 / 0.6);
   --shadow: 0 8px 24px rgb(0 0 0 / 0.4);
   /* Light from the stage catches the top of a panel. */
-  --edge: rgb(230 238 236 / 0.09);
+  --edge: rgb(233 236 245 / 0.09);
   --glow: rgb(98 112 255 / 0.85);
 }
 
@@ -159,6 +160,32 @@
 @keyframes late-arrival {
   from {
     opacity: 0;
+  }
+}
+
+/* Letters that pop up in turn, and are erased from the end. */
+@utility typed {
+  & > span > span > span {
+    display: inline-block;
+    opacity: 0;
+    scale: 0.4;
+    transition:
+      opacity 60ms linear var(--out),
+      scale 60ms linear var(--out);
+  }
+
+  &[data-shown] > span > span > span {
+    opacity: 1;
+    scale: 1;
+    transition:
+      opacity 90ms linear var(--in),
+      scale 260ms cubic-bezier(0.34, 1.7, 0.5, 1) var(--in);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    & > span > span > span {
+      transition: none !important;
+    }
   }
 }
 

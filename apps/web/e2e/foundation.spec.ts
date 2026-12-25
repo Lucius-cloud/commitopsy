@@ -361,7 +361,7 @@ test("the landing scene follows scrolling and stays readable", async ({
   await page.goto("/");
 
   // The words are drawn on the canvas, so the real heading stays for readers.
-  const canvas = page.locator("canvas");
+  const canvas = page.locator("canvas:not(.fixed)");
   await expect(canvas).toHaveCSS("opacity", "1", { timeout: 20_000 });
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(
     "Every outage leaves a trail."
@@ -408,7 +408,7 @@ test("the sign-in scene takes another excuse at any time, then rests", async ({
   await countFrames(page);
   await stub(page, signedOut);
   await page.goto("/sign-in");
-  await expect(page.locator("canvas")).toHaveCSS("opacity", "1", {
+  await expect(page.locator("canvas:not(.fixed)")).toHaveCSS("opacity", "1", {
     timeout: 20_000
   });
 
@@ -439,7 +439,7 @@ test("the stage draws the records, then rests", async ({ page }) => {
   );
   await page.goto(investigationPath);
 
-  await expect(page.locator("canvas")).toHaveCSS("opacity", "1", {
+  await expect(page.locator("canvas:not(.fixed)")).toHaveCSS("opacity", "1", {
     timeout: 20_000
   });
   await expect(page.getByText("First failure", { exact: true })).toBeVisible();

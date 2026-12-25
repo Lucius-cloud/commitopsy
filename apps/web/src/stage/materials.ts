@@ -1,5 +1,7 @@
 import * as THREE from "three";
 
+import { seeded } from "./random";
+
 /** Shared by everything that belongs to the trail. */
 export interface TrailUniforms {
   [name: string]: THREE.IUniform;
@@ -121,24 +123,87 @@ void main() {
 ${finish}`
   });
 
-/** Light along the horizon, where the trail is heading. */
-export const horizonMaterial = (color: THREE.Color) =>
-  new THREE.ShaderMaterial({
+const CLOUD_WIDTH = 512;
+const CLOUD_HEIGHT = 192;
+
+/** A cloud of dust, worked out once because it never changes. */
+function cloudTexture() {
+  const random = seeded(5);
+  const grid = Float32Array.from({ length: 4096 }, random);
+  const at = (x: number, y: number) => grid[((y & 63) << 6) | (x & 63)]!;
+  const noise = (x: number, y: number) => {
+    const [left, top] = [Math.floor(x), Math.floor(y)];
+    const ease = (t: number) => t * t * (3 - 2 * t);
+    const [across, down] = [ease(x - left), ease(y - top)];
+    const mix = (a: number, b: number, t: number) => a + (b - a) * t;
+    return mix(
+      mix(at(left, top), at(left + 1, top), across),
+      mix(at(left, top + 1), at(left + 1, top + 1), across),
+      down
+    );
+  };
+  const { smoothstep } = THREE.MathUtils;
+  const values = new Uint8Array(CLOUD_WIDTH * CLOUD_HEIGHT);
+
+  for (let row = 0; row < CLOUD_HEIGHT; row++) {
+    for (let column = 0; column < CLOUD_WIDTH; column++) {
+      const across = (column / (CLOUD_WIDTH - 1)) * 2 - 1;
+      const up = row / (CLOUD_HEIGHT - 1);
+      let x = across * 4.2 + 32;
+      let y = up * 4.2;
+      // Bent by itself, or the grid behind the noise shows.
+      const bend = noise(x * 1.7 + 5, y * 1.7 + 5) - 0.5;
+      y += (noise(x * 1.7 + 17, y * 1.7 + 17) - 0.5) * 0.7;
+      x += bend * 0.7;
+      const cloud =
+        noise(x * 1.4, y * 1.4) * 0.46 +
+        noise(x * 3.1 + 9, y * 3.1 + 9) * 0.27 +
+        noise(x * 6.7, y * 6.7) * 0.17 +
+        noise(x * 14, y * 14) * 0.1;
+      const band = Math.exp(-(((up - 0.26 - across * 0.32) * 3.4) ** 2));
+      values[row * CLOUD_WIDTH + column] =
+        255 * band * smoothstep(cloud, 0.38, 0.9);
+    }
+  }
+  const texture = new THREE.DataTexture(
+    values,
+    CLOUD_WIDTH,
+    CLOUD_HEIGHT,
+    THREE.RedFormat
+  );
+  texture.magFilter = THREE.LinearFilter;
+  texture.minFilter = THREE.LinearFilter;
+  texture.needsUpdate = true;
+  return texture;
+}
+
+/** A thin glow where the ground ends, and a faint cloud of dust above it. */
+export function horizonMaterial(color: THREE.Color) {
+  const cloud = cloudTexture();
+  const material = new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
     blending: THREE.AdditiveBlending,
-    uniforms: { uColor: { value: color } },
+    uniforms: { uColor: { value: color }, uCloud: { value: cloud } },
     vertexShader,
-    fragmentShader: `
+    fragmentShader: /* glsl */ `
 varying vec2 vAt;
 uniform vec3 uColor;
+uniform sampler2D uCloud;
 void main() {
   float up = (vAt.y - 0.5) * 2.0;
-  float height = exp(-abs(up) * (up > 0.0 ? 9.0 : 17.0));
   float across = (vAt.x - 0.5) * 2.0;
-  gl_FragColor = vec4(uColor * height * exp(-across * across * 9.0) * 0.4, 1.0);
+  float glow = exp(-abs(up) * (up > 0.0 ? 15.0 : 24.0)) * exp(-across * across * 7.0);
+  float dust = up > 0.0 ? texture2D(uCloud, vec2(vAt.x, up)).r : 0.0;
+
+  // Grain instead of visible steps in the dark.
+  float grain = (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 1200.0;
+  gl_FragColor = vec4(max(uColor * (glow * 0.17 + dust * 0.075) + grain, 0.0), 1.0);
 ${finish}`
   });
+  material.addEventListener("dispose", () => cloud.dispose());
+  return material;
+}
 
 /** Polished ground. Reflections stretch towards the viewer and fade. */
 export const floorShader = {

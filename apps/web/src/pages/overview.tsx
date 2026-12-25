@@ -14,6 +14,7 @@ import {
 import { Button, controlClass, primaryClass } from "../ui/button";
 import { panelClass, rowsClass } from "../ui/page";
 import { dateTime, duration } from "../ui/time";
+import { Typed } from "../ui/typed";
 import { ConnectButton } from "./github/connect-button";
 import { IncidentRow } from "./incidents";
 import { associatedKeys, buildRows, limitRows } from "./investigation/model";
@@ -23,6 +24,7 @@ import {
   describeHealth,
   describeIncidents,
   headline,
+  remark,
   type Lane
 } from "./overview-model";
 import { SignalStage, Signals } from "./overview-signals";
@@ -40,6 +42,7 @@ export function OverviewPage({ workspace }: { workspace: Workspace }) {
   const changes = github.isSuccess ? describeChanges(github.data) : undefined;
   const health = endpoints.data && describeHealth(endpoints.data);
   const incident = incidents.data && describeIncidents(incidents.data);
+  const said = remark(endpoints.data, incident);
   const all = incidents.data?.incidents ?? [];
   const [latest, ...others] = all.filter(({ status }) => status === "open");
   const past = all.filter(({ status }) => status === "resolved").slice(0, 5);
@@ -56,6 +59,10 @@ export function OverviewPage({ workspace }: { workspace: Workspace }) {
         <h1 className="max-w-4xl text-display font-bold tracking-tight">
           {headline(changes, health, incident)}
         </h1>
+        {/* The space is held while loading so nothing below it moves. */}
+        <div className="mt-4 min-h-14 max-w-2xl text-lg text-ink-soft sm:min-h-7">
+          {said ? <Typed key={said} text={said} /> : null}
+        </div>
         {latest ? (
           <OpenIncident
             workspaceId={workspace.id}
