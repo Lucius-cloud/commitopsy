@@ -6,7 +6,6 @@ import { toast } from "sonner";
 import type { Me, Workspace } from "../api/contracts";
 import { signOut } from "../api/queries";
 import { Logo } from "../ui/logo";
-import { Sky } from "../ui/sky";
 import {
   MenuGroup,
   MenuItem,
@@ -36,7 +35,6 @@ export function Shell({
 }) {
   return (
     <>
-      <Sky />
       <a
         href="#content"
         className="sr-only z-30 rounded bg-raised px-4 py-3 focus:not-sr-only focus:fixed focus:top-2 focus:left-2"
@@ -44,7 +42,6 @@ export function Shell({
         Skip to content
       </a>
       <header
-        data-theme="dark"
         className="border-b border-line bg-surface text-ink lg:sticky lg:top-0 lg:z-20"
       >
         <div className="mx-auto flex min-h-16 max-w-6xl flex-wrap items-center gap-x-2 px-4 md:px-8">
@@ -163,10 +160,10 @@ function AccountMenu({ me }: { me: Me }) {
   const leave = useMutation({
     mutationFn: signOut,
     onSuccess: async () => {
-      // Forget who was signed in first, so the sign-in page stays put. The
+      // Forget who was signed in first, so the public page stays put. The
       // rest goes after leaving, when nothing on screen would refetch it.
       queryClient.removeQueries({ queryKey: ["me"] });
-      await navigate({ to: "/sign-in" });
+      await navigate({ to: "/" });
       queryClient.clear();
     },
     onError: () =>

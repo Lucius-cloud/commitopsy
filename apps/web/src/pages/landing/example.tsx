@@ -150,20 +150,20 @@ export function Example() {
     <section
       id="example"
       aria-labelledby="example-title"
-      className="relative mx-auto max-w-7xl px-4 pt-24 md:px-8 md:pt-32"
+      className="mx-auto max-w-7xl scroll-mt-16 px-4 pt-24 md:px-8 md:pt-32"
     >
       <h2
         id="example-title"
-        className="mx-auto max-w-4xl text-center text-display font-bold tracking-tight"
+        className="max-w-2xl text-display font-semibold"
       >
-        Fifteen minutes before the failure, on one line
+        Fifteen minutes, one timeline
       </h2>
-      <p className="mx-auto mt-5 max-w-xl text-center text-lg text-ink-soft">
+      <p className="mt-4 max-w-xl text-lg text-pretty text-ink-soft">
         This is the investigation you get, shown with an example incident.
         Select a line to see its evidence.
       </p>
 
-      <div className="mt-12 overflow-hidden rounded-2xl border border-line bg-raised shadow-stage [--trail-ground:var(--raised)] md:mt-16">
+      <div className="mt-12 overflow-hidden rounded-xl border border-line bg-raised [--trail-ground:var(--raised)]">
         <dl className="grid gap-x-8 gap-y-6 p-5 md:grid-cols-3 md:p-8">
           {FINDINGS.map(({ name, strength, text }) => (
             <div key={name}>

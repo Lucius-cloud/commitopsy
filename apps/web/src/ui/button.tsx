@@ -2,14 +2,14 @@ import clsx from "clsx";
 import type { ComponentProps } from "react";
 
 export const controlClass =
-  "inline-flex min-h-11 items-center justify-center gap-2 rounded-md px-4 " +
+  "inline-flex min-h-11 items-center justify-center gap-2 rounded-lg px-4 " +
   "font-medium transition-[background-color,scale] duration-150 ease-out " +
   "motion-safe:active:scale-[0.97] md:min-h-10";
 
 export const secondaryClass =
-  "border border-line-strong bg-raised text-ink hover:bg-hover";
+  "border border-line bg-raised text-ink hover:bg-hover";
 
-export const primaryClass = "bg-trail text-on-trail hover:bg-trail-hover";
+export const primaryClass = "bg-ink text-surface hover:bg-ink-hover";
 
 interface ButtonProps extends ComponentProps<"button"> {
   variant?: "primary" | "secondary";

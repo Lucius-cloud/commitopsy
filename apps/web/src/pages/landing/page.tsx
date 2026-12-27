@@ -1,91 +1,55 @@
-import clsx from "clsx";
-import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
 import { describeError } from "../../api/client";
 import { useSignIn } from "../../auth/use-sign-in";
 import { Button } from "../../ui/button";
-import { Logo } from "../../ui/logo";
 import { GitHubMark } from "../../ui/github-mark";
+import { Logo } from "../../ui/logo";
 import { Example } from "./example";
-import { Sky } from "../../ui/sky";
-import { TypedLoop } from "../../ui/typed";
-import { MY_MACHINE, REMARKS, sentence, type Words } from "./excuses";
-import { useScene } from "./use-scene";
-
-interface Chapter extends Words {
-  title: string;
-  caption: string;
-}
-
-const CHAPTERS: Chapter[] = [
-  {
-    title: "Every outage leaves a trail.",
-    wide: ["Every outage", "leaves a trail."],
-    tall: ["Every", "outage", "leaves", "a trail."],
-    caption:
-      "Commitopsy finds what changed right before it broke."
-  },
-  {
-    title: "A commit.",
-    wide: ["A commit."],
-    tall: ["A", "commit."],
-    caption:
-      "Someone pushes a change. Only the commit ties it to what ran next, so the line ahead is dashed."
-  },
-  {
-    title: "A workflow.",
-    wide: ["A workflow."],
-    tall: ["A", "workflow."],
-    caption:
-      "GitHub named this run as the one that deployed, so the line ahead is solid."
-  },
-  {
-    title: "A deployment.",
-    wide: ["A deployment."],
-    tall: ["A", "deployment."],
-    caption: "It reached production. Everything up to here is on record."
-  },
-  {
-    title: "Then it broke.",
-    wide: ["Then it broke."],
-    tall: ["Then", "it", "broke."],
-    caption:
-      "The trail stops before the failure. Coming first isn’t proof of being the cause, so Commitopsy never draws that line."
-  }
-];
-
-/** Screens of scrolling per chapter. The CSS below uses the same number. */
-const CHAPTER_SCREENS = 1.7;
+import { Outage } from "./outage";
 
 export function LandingPage() {
   return (
-    // The scene is lit for the dark, so the page is dark in either theme.
-    <div data-theme="dark" className="relative isolate bg-surface text-ink">
-      <Sky />
-      <title>Commitopsy – Every outage leaves a trail</title>
-      <header className="absolute inset-x-0 top-0 z-10">
-        <div className="mx-auto flex h-20 max-w-6xl items-center justify-between px-4 md:px-8">
+    <>
+      <title>Commitopsy – Rewind the outage</title>
+      <header className="sticky top-0 z-20 bg-surface">
+        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 md:px-8">
           <Logo />
           <SignIn label="Sign in" />
         </div>
       </header>
       <main>
-        <Journey />
-        <Example />
-        <Certainty />
-        <Setup />
-        <section className="flex min-h-[80svh] flex-col items-center justify-center px-4 py-24 text-center">
-          <p className="text-xl text-ink-soft">
-            <s className="struck">“Let’s just restart it.”</s>
+        <Outage>
+          <h1 className="text-hero font-semibold">Rewind the outage.</h1>
+          <p className="mt-5 max-w-xl text-lg text-pretty text-ink-soft">
+            Commitopsy plays back the fifteen minutes before your service
+            failed: every deployment, workflow run and commit, in order.
           </p>
-          <h2 className="mt-6 text-monument">Find what changed.</h2>
-          <div className="mt-10">
+          <div className="mt-7 flex flex-wrap items-center gap-x-6 gap-y-3">
             <SignIn label="Sign in with GitHub" primary />
+            <a
+              href="#example"
+              className="rounded py-2 font-medium underline decoration-line-strong underline-offset-4 hover:decoration-ink"
+            >
+              See an example
+            </a>
+          </div>
+        </Outage>
+        <Example />
+        <Setup />
+        <section className="border-t border-line">
+          <div className="mx-auto max-w-7xl px-4 py-24 md:px-8 md:py-40">
+            <h2 className="text-hero font-semibold">
+              <span className="block text-ink-soft">“Nobody touched it.”</span>{" "}
+              <span className="block">The commits disagree.</span>
+            </h2>
+            <div className="mt-10">
+              <SignIn label="Sign in with GitHub" primary />
+            </div>
           </div>
         </section>
       </main>
-    </div>
+    </>
   );
 }
 
@@ -95,6 +59,7 @@ function SignIn({ label, primary }: { label: string; primary?: boolean }) {
   return (
     <Button
       variant={primary ? "primary" : "secondary"}
+      className={primary ? "md:min-h-12 md:px-6" : undefined}
       pending={signIn.leaving}
       onClick={() =>
         signIn.mutate(undefined, {
@@ -108,168 +73,14 @@ function SignIn({ label, primary }: { label: string; primary?: boolean }) {
   );
 }
 
-/** How many chapters have been scrolled past. */
-const progressOf = (surface: HTMLCanvasElement) =>
-  -surface.closest("section")!.getBoundingClientRect().top /
-  (surface.clientHeight * CHAPTER_SCREENS);
-
-function Journey() {
-  const { mode, canvas, scene } = useScene(CHAPTERS, MY_MACHINE, progressOf);
-  const [active, setActive] = useState(0);
-  const still = mode === "still";
-
-  useEffect(() => {
-    const surface = canvas.current;
-    if (mode !== "scene" || !surface) return;
-
-    const listeners = new AbortController();
-    const { signal } = listeners;
-    const follow = () => {
-      const progress = progressOf(surface);
-
-      scene.current?.setProgress(progress);
-      setActive(
-        Math.min(Math.max(Math.round(progress), 0), CHAPTERS.length - 1)
-      );
-    };
-
-    follow();
-    window.addEventListener("scroll", follow, { passive: true, signal });
-    window.addEventListener("resize", follow, { signal });
-    return () => listeners.abort();
-  }, [mode, canvas, scene]);
-
-  return (
-    <section aria-label="How an incident unfolds" className="relative">
-      {still ? null : (
-        <div className="sticky top-0 h-svh">
-          <canvas
-            ref={canvas}
-            aria-hidden
-            className={clsx(
-              "size-full transition-opacity duration-500 ease-out",
-              mode === "waiting" && "opacity-0"
-            )}
-          />
-          <div className="absolute inset-x-0 bottom-0 h-[44%] md:h-[36%] bg-linear-to-t from-surface from-65% to-transparent" />
-        </div>
-      )}
-      <div className={clsx("relative", !still && "-mt-[100svh]")}>
-        {CHAPTERS.map(({ title, caption }, index) => {
-          const Heading = index === 0 ? "h1" : "h2";
-
-          return (
-            <div
-              key={title}
-              className={clsx(
-                "flex flex-col items-center px-4 text-center",
-                still ? "min-h-svh justify-center py-24" : "h-[170svh]"
-              )}
-            >
-              {still && index === 0 ? (
-                <p className="mb-6 text-xl text-ink-soft">
-                  <s className="struck">“{sentence(MY_MACHINE)}”</s>
-                </p>
-              ) : null}
-              <Heading
-                className={clsx(
-                  "text-monument",
-                  !still && (mode === "scene" || index > 0) && "sr-only",
-                  // Only seen when the scene is slow to arrive.
-                  mode === "waiting" && index === 0 && "late-arrival mt-[26svh]"
-                )}
-              >
-                {title}
-              </Heading>
-              <div
-                className={clsx(
-                  "max-w-xl",
-                  still
-                    ? "mt-10"
-                    : "sticky bottom-[5svh] mt-auto transition-opacity duration-300 ease-out focus-within:opacity-100",
-                  !still && active !== index && "pointer-events-none opacity-0"
-                )}
-              >
-                {index === 0 ? (
-                  <TypedLoop lines={REMARKS} className="mb-1 min-h-18 text-xl font-semibold sm:min-h-0" />
-                ) : null}
-                <p className="text-lg text-pretty">{caption}</p>
-                {index === 0 ? (
-                  <div className="mt-6 flex flex-wrap items-center justify-center gap-x-6 gap-y-3">
-                    <SignIn label="Sign in with GitHub" primary />
-                    <a
-                      href="#certainty"
-                      className="rounded py-2 underline underline-offset-4"
-                    >
-                      Skip to how it works
-                    </a>
-                  </div>
-                ) : null}
-              </div>
-            </div>
-          );
-        })}
-      </div>
-    </section>
-  );
-}
-
-const CERTAINTIES = [
-  {
-    word: "Named.",
-    text: "GitHub says exactly which run made the deployment.",
-    dash: undefined
-  },
-  {
-    word: "Matched.",
-    text: "They share a commit. Nothing else ties them together.",
-    dash: "28 22"
-  },
-  {
-    word: "Missing.",
-    text: "The link was never recorded, and Commitopsy says so.",
-    dash: "0.1 24"
-  }
-];
-
-function Certainty() {
-  return (
-    <section id="certainty" className="overflow-x-clip pt-32 pb-16 md:pt-48">
-      <h2 className="mx-auto max-w-6xl px-4 text-center text-xl font-semibold md:px-8">
-        The line tells you how sure it is
-      </h2>
-      <ul className="mt-16 md:mt-24">
-        {CERTAINTIES.map(({ word, text, dash }) => (
-          <li key={word} className="mb-20 text-center md:mb-32">
-            <h3 className="text-monument px-4">{word}</h3>
-            <svg aria-hidden className="line-travel mt-6 h-3 w-full">
-              <line
-                x1="0"
-                x2="100%"
-                y1="6"
-                y2="6"
-                className="stroke-trail"
-                strokeWidth="8"
-                strokeLinecap={dash === "0.1 24" ? "round" : "butt"}
-                strokeDasharray={dash}
-              />
-            </svg>
-            <p className="mx-auto mt-6 max-w-xl px-4 text-lg">{text}</p>
-          </li>
-        ))}
-      </ul>
-    </section>
-  );
-}
-
-const STEPS = [
+const SETUP = [
   {
     title: "Add an address to watch",
     text: "Commitopsy checks it on the schedule you choose, and opens an incident when it keeps failing."
   },
   {
-    title: "Connect the repository behind it",
-    text: "You choose on GitHub which repositories it can see."
+    title: "Connect its repository",
+    text: "You choose on GitHub which repositories Commitopsy can see."
   },
   {
     title: "Pick the workflow that deploys it",
@@ -281,22 +92,21 @@ function Setup() {
   return (
     <section
       aria-labelledby="setup-title"
-      className="mx-auto max-w-6xl px-4 py-16 md:px-8 md:py-24"
+      className="mx-auto grid max-w-7xl gap-x-16 gap-y-12 px-4 py-24 md:px-8 md:py-32 lg:grid-cols-2"
     >
-      <h2 id="setup-title" className="text-display font-bold tracking-tight">
+      <h2 id="setup-title" className="max-w-md text-display font-semibold">
         Set it up before you need it
       </h2>
-      <ol className="mt-12 border-t border-line">
-        {STEPS.map(({ title, text }, index) => (
-          <li
-            key={title}
-            className="grid gap-x-8 gap-y-2 border-b border-line py-8 md:grid-cols-[4rem_1fr_1fr]"
-          >
-            <span aria-hidden className="text-xl font-bold text-trail">
+      <ol className="space-y-10">
+        {SETUP.map(({ title, text }, index) => (
+          <li key={title} className="grid grid-cols-[2.5rem_1fr]">
+            <span aria-hidden className="text-lg text-ink-soft">
               {index + 1}
             </span>
-            <h3 className="text-xl font-semibold">{title}</h3>
-            <p className="text-lg text-ink-soft">{text}</p>
+            <div>
+              <h3 className="text-lg font-semibold">{title}</h3>
+              <p className="mt-1 max-w-md text-ink-soft">{text}</p>
+            </div>
           </li>
         ))}
       </ol>

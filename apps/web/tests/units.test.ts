@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import * as z from "zod";
 
 import { requestJson } from "../src/api/client";
+import type { HealthCheck } from "../src/api/contracts";
 import { safeReturnTo } from "../src/auth/return-to";
 import { summarizeChecks } from "../src/pages/endpoints/model";
 import {
@@ -9,12 +10,62 @@ import {
   describeHealth,
   describeIncidents,
   headline,
+  healthShape,
   nearestCheck,
   signalWindow
 } from "../src/pages/overview-model";
+import {
+  landscape,
+  LAST,
+  minuteAt,
+  progressAt
+} from "../src/pages/landing/rewind";
 import { at, check, endpoint, incident, installation } from "./fixtures";
 
 afterEach(() => vi.unstubAllGlobals());
+
+describe("healthShape", () => {
+  const window = { start: Date.parse(at(-10)), end: Date.parse(at(0)), live: true };
+
+  it("puts checks on the clock and leaves out older ones", () => {
+    const { heights, tones } = healthShape(
+      [[check(3, -1), check(2, -9), check(1, -20)]] as HealthCheck[][],
+      window,
+      10,
+      1
+    );
+    expect([...heights].map((height) => height > 0)).toEqual([
+      false, true, false, false, false, false, false, false, false, true
+    ]);
+    expect([...tones].every((tone) => tone === 0)).toBe(true);
+  });
+
+  it("never lets a healthy check hide a failed one beside it", () => {
+    const failed = { ...check(1, -5), outcome: "unhealthy" };
+    for (const checks of [[check(2, -4), failed], [failed, check(2, -4)]]) {
+      const { tones } = healthShape([checks] as HealthCheck[][], window, 2, 1);
+      expect(tones[1]).toBe(-1);
+    }
+  });
+});
+
+describe("rewinding", () => {
+  it("finds the point in the story for any moment on the player", () => {
+    for (let minute = -13; minute <= 7; minute += 0.25) {
+      expect(minuteAt(progressAt(minute))).toBeCloseTo(minute, 5);
+    }
+  });
+
+  it("never lets the evidence touch the outage", () => {
+    for (let progress = 0; progress <= LAST; progress += 0.25) {
+      const { tones } = landscape(progress);
+      tones.forEach((tone, index) => {
+        if (tone !== 1) return;
+        expect(Math.min(tones[index + 1]!, tones[index + 2]!)).toBeGreaterThanOrEqual(0);
+      });
+    }
+  });
+});
 
 describe("safeReturnTo", () => {
   it.each(["/", "/w/abc?tab=1#x"])("keeps %s", (path) => {

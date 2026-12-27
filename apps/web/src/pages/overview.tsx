@@ -12,10 +12,10 @@ import {
   recentIncidentsQuery
 } from "../api/queries";
 import { Button, controlClass, primaryClass } from "../ui/button";
-import { panelClass, rowsClass } from "../ui/page";
+import { PageTop, panelClass, rowsClass } from "../ui/page";
 import { dateTime, duration } from "../ui/time";
-import { Typed } from "../ui/typed";
 import { ConnectButton } from "./github/connect-button";
+import { HealthField } from "./health-field";
 import { IncidentRow } from "./incidents";
 import { associatedKeys, buildRows, limitRows } from "./investigation/model";
 import { Trail, TrailKey } from "./investigation/trail";
@@ -27,7 +27,7 @@ import {
   remark,
   type Lane
 } from "./overview-model";
-import { SignalStage, Signals } from "./overview-signals";
+import { Signals } from "./overview-signals";
 
 type Incident = IncidentPage["incidents"][number];
 
@@ -50,19 +50,27 @@ export function OverviewPage({ workspace }: { workspace: Workspace }) {
   return (
     <div className="pb-10 md:pb-16">
       <title>{`${workspace.name} – Commitopsy`}</title>
-      <SignalStage
-        workspaceId={workspace.id}
-        endpoints={endpoints.data}
-        incidents={incidents.data?.incidents}
-        tall
+      <PageTop
+        drawing={
+          // The space is held while loading so nothing moves.
+          <div className="h-72">
+            {endpoints.data?.length && incidents.data ? (
+              <HealthField
+                workspaceId={workspace.id}
+                endpoints={endpoints.data}
+                incidents={all}
+              />
+            ) : null}
+          </div>
+        }
       >
-        <h1 className="max-w-4xl text-display font-bold tracking-tight">
+        <h1 className="max-w-2xl text-display font-semibold">
           {headline(changes, health, incident)}
         </h1>
         {/* The space is held while loading so nothing below it moves. */}
-        <div className="mt-4 min-h-14 max-w-2xl text-lg text-ink-soft sm:min-h-7">
-          {said ? <Typed key={said} text={said} /> : null}
-        </div>
+        <p className="mt-3 min-h-14 max-w-2xl text-lg text-ink-soft sm:min-h-7">
+          {said}
+        </p>
         {latest ? (
           <OpenIncident
             workspaceId={workspace.id}
@@ -73,7 +81,7 @@ export function OverviewPage({ workspace }: { workspace: Workspace }) {
             now={incidents.dataUpdatedAt}
           />
         ) : null}
-      </SignalStage>
+      </PageTop>
 
       {latest ? (
         <LeadUp workspaceId={workspace.id} incidentId={String(latest.id)} />
@@ -185,7 +193,7 @@ function OpenIncident({
       className="mt-6 flex flex-wrap items-end justify-between gap-6"
     >
       <div className="min-w-0">
-        <h2 className="text-xl font-bold wrap-anywhere">
+        <h2 className="text-xl font-semibold wrap-anywhere">
           <span id="open-incident">{incident.endpoint.name}</span>{" "}
           <span className="text-fail">
             failing for {duration(now - Date.parse(incident.startedAt))}

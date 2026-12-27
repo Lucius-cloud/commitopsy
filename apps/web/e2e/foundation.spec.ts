@@ -128,8 +128,8 @@ const manyRepositories = [
 ];
 
 const screens: Array<[string, string, Replies, string]> = [
-  ["landing page", "/", signedOut, "Every outage leaves a trail"],
-  ["sign-in", "/sign-in?expired=true", signedOut, "Sign in to see"],
+  ["landing page", "/", signedOut, "Rewind the outage"],
+  ["sign-in", "/sign-in?expired=true", signedOut, "Sign in"],
   [
     "empty workspace",
     "/",
@@ -352,29 +352,73 @@ test("an unreachable API can be retried", async ({ page }) => {
   await expect(page.getByText("Connected to northwind")).toBeVisible();
 });
 
-test("the landing scene follows scrolling and stays readable", async ({
+test("the outage rewinds while scrolling and stays readable", async ({
   page
 }) => {
   const errors: string[] = [];
   page.on("pageerror", ({ message }) => errors.push(message));
   await stub(page, signedOut);
   await page.goto("/");
+  await expect(page.locator("canvas")).toHaveCSS("opacity", "1", {
+    timeout: 20_000
+  });
 
-  // The words are drawn on the canvas, so the real heading stays for readers.
-  const canvas = page.locator("canvas:not(.fixed)");
-  await expect(canvas).toHaveCSS("opacity", "1", { timeout: 20_000 });
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText(
-    "Every outage leaves a trail."
-  );
-
-  const ending = page.getByText(/The trail stops before the failure/);
+  const title = page.getByRole("heading", { level: 1 });
+  const ending = page.getByRole("heading", {
+    name: "It came first. That isn’t proof."
+  });
   await expect(ending.locator("..")).toHaveCSS("opacity", "0");
   await page.evaluate(() =>
-    window.scrollTo({ top: window.innerHeight * 6.8, behavior: "instant" })
+    window.scrollTo({ top: window.innerHeight * 4.9, behavior: "instant" })
   );
   await expect(ending.locator("..")).toHaveCSS("opacity", "1");
   await expect(ending).toBeInViewport();
+  await expect(title.locator("..")).toHaveCSS("opacity", "0");
+
+  // Reaching a hidden button by keyboard brings it back into view.
+  await page
+    .getByRole("main")
+    .getByRole("button", { name: "Sign in with GitHub" })
+    .first()
+    .focus();
+  await expect(title.locator("..")).toHaveCSS("opacity", "1");
+  await expect(title).toBeInViewport();
   expect(errors).toEqual([]);
+});
+
+test("the outage can be rewound by keyboard", async ({ page }) => {
+  await stub(page, signedOut);
+  await page.goto("/");
+  const player = page.getByRole("slider", { name: "Rewind the outage" });
+  await expect(player).toHaveAttribute(
+    "aria-valuetext",
+    "7 min after the first failure"
+  );
+
+  await player.focus();
+  for (let press = 0; press < 20; press += 1) {
+    await page.keyboard.press("ArrowLeft");
+    await expect(player).toHaveValue(String(6.5 - press * 0.5));
+  }
+  await expect(player).toHaveAttribute(
+    "aria-valuetext",
+    "3 min before the first failure"
+  );
+  await expect(
+    page.getByRole("heading", { name: "A deployment had just finished." }).locator("..")
+  ).toHaveCSS("opacity", "1");
+});
+
+test("the first button fits on a small phone", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 620 });
+  await stub(page, signedOut);
+  await page.goto("/");
+  await expect(
+    page
+      .getByRole("main")
+      .getByRole("button", { name: "Sign in with GitHub" })
+      .first()
+  ).toBeInViewport({ ratio: 1 });
 });
 
 const countFrames = (page: Page) =>
@@ -400,50 +444,16 @@ const expectRest = async (page: Page) => {
   }).toPass({ timeout: 25_000 });
 };
 
-test("the sign-in scene takes another excuse at any time, then rests", async ({
-  page
-}) => {
+test("the overview draws its health checks, then rests", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", ({ message }) => errors.push(message));
   await countFrames(page);
-  await stub(page, signedOut);
-  await page.goto("/sign-in");
-  await expect(page.locator("canvas:not(.fixed)")).toHaveCSS("opacity", "1", {
+  await stub(page, replies());
+  await page.goto("/");
+
+  await expect(page.locator("canvas")).toHaveCSS("opacity", "1", {
     timeout: 20_000
   });
-
-  const another = page.getByRole("button", { name: "Try another excuse" });
-  await another.click();
-  await another.click();
-  await expect(page.getByText("So is rm -rf.")).toBeAttached();
-
-  await expectRest(page);
-  const resting = await page.evaluate(
-    () => document.documentElement.dataset.frames
-  );
-  await another.click();
-  await expect(page.locator("html")).not.toHaveAttribute(
-    "data-frames",
-    resting!
-  );
-  expect(errors).toEqual([]);
-});
-
-test("the stage draws the records, then rests", async ({ page }) => {
-  const errors: string[] = [];
-  page.on("pageerror", ({ message }) => errors.push(message));
-  await countFrames(page);
-  await stub(
-    page,
-    replies({ [INVESTIGATION]: [200, { investigation: investigation() }] })
-  );
-  await page.goto(investigationPath);
-
-  await expect(page.locator("canvas:not(.fixed)")).toHaveCSS("opacity", "1", {
-    timeout: 20_000
-  });
-  await expect(page.getByText("First failure", { exact: true })).toBeVisible();
-
   await expectRest(page);
   expect(errors).toEqual([]);
 });

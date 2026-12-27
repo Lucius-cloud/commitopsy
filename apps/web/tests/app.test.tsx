@@ -76,7 +76,7 @@ describe("sessions", () => {
 
   it("signs out through the API", async () => {
     const user = userEvent.setup();
-    const { calls, api } = open(
+    const { router, calls, api } = open(
       "/",
       replies({ "POST /api/auth/sign-out": [200, { success: true }] })
     );
@@ -84,10 +84,13 @@ describe("sessions", () => {
     await user.click(
       await screen.findByRole("button", { name: /Account and theme/ })
     );
-    await user.click(await screen.findByRole("menuitem", { name: "Sign out" }));
+    const leave = await screen.findByRole("menuitem", { name: "Sign out" });
     Object.assign(api, signedOut);
+    await user.click(leave);
 
-    await screen.findByRole("button", { name: "Sign in with GitHub" });
+    // Back on the public page, without a second page to sign in from.
+    await screen.findByRole("heading", { name: "Rewind the outage." });
+    expect(router.state.location.pathname).toBe("/");
     expect(calls).toContain("POST /api/auth/sign-out");
     expect(screen.queryByText(/session ended/)).not.toBeInTheDocument();
   });

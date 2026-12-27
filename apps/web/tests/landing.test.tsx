@@ -4,8 +4,6 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { createAppRouter } from "../src/app/router";
-import { EXCHANGES, MY_MACHINE, sentence } from "../src/pages/landing/excuses";
-import letters from "../src/pages/landing/letters.json";
 import { signedOut, type Replies } from "./fixtures";
 
 const SIGN_IN = "POST /api/auth/sign-in/social";
@@ -33,41 +31,24 @@ afterEach(() => vi.unstubAllGlobals());
 it("shows the whole story to signed-out visitors without WebGL", async () => {
   open(signedOut);
 
-  await screen.findByRole("heading", {
-    level: 1,
-    name: "Every outage leaves a trail."
-  });
-  const chapters = screen.getAllByRole("heading").map((node) => node.textContent);
-  expect(chapters).toEqual(
-    expect.arrayContaining(["A commit.", "A deployment.", "Then it broke."])
+  await screen.findByRole("heading", { level: 1, name: "Rewind the outage." });
+  expect(
+    screen.getAllByRole("heading").map((node) => node.textContent)
+  ).toEqual(
+    expect.arrayContaining([
+      "The first failed check.",
+      "It began with a commit.",
+      "It came first. That isn’t proof."
+    ])
   );
-
-  // The scene can only draw the letters that were baked for it.
-  const available = new Set([...Object.keys(letters.glyphs), " "]);
-  const spoken = [
-    MY_MACHINE,
-    ...EXCHANGES.flatMap(({ excuse, reply }) => [excuse, reply])
-  ].flatMap(({ wide, tall }) => [wide.join(" "), tall.join(" ")]);
-  for (const text of [...chapters.slice(0, 5), ...spoken]) {
-    expect([...text!].filter((letter) => !available.has(letter))).toEqual([]);
-  }
 });
 
-it("answers each excuse on the sign-in page, then starts over", async () => {
-  const user = userEvent.setup();
+it("keeps sign-in to one step and says why it was needed", async () => {
   open(signedOut, "/sign-in?expired=true");
 
-  await screen.findByRole("heading", {
-    level: 1,
-    name: "Sign in to see what changed"
-  });
+  await screen.findByRole("heading", { level: 1, name: "Sign in" });
   expect(screen.getByRole("status")).toHaveTextContent("Your session ended.");
-
-  for (const { excuse, reply } of [...EXCHANGES, EXCHANGES[0]!]) {
-    expect(screen.getByText(`“${sentence(excuse)}”`)).toBeInTheDocument();
-    expect(screen.getByText(sentence(reply))).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Try another excuse" }));
-  }
+  expect(screen.getAllByRole("button")).toHaveLength(1);
 });
 
 it("starts GitHub sign-in and explains a failure", async () => {

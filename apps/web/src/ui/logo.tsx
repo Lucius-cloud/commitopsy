@@ -1,7 +1,7 @@
 /** A trail that stops short of the failure, as every investigation does. */
 export function Logo() {
   return (
-    <span className="inline-flex items-center gap-2 text-lg font-bold">
+    <span className="inline-flex items-center gap-2 text-lg font-semibold tracking-[-0.02em]">
       <svg
         aria-hidden
         viewBox="0 0 24 24"

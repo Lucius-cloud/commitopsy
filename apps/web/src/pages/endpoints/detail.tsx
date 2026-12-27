@@ -15,11 +15,9 @@ import { Button, controlClass, secondaryClass } from "../../ui/button";
 import { Dialog } from "../../ui/dialog";
 import { MessagePage } from "../../ui/message-page";
 import { Fact, Facts } from "../../ui/facts";
-import { PageTitle, panelClass, panelInset, rowsClass } from "../../ui/page";
+import { PageTitle, PageTop, panelClass, panelInset, rowsClass } from "../../ui/page";
 import { dateTime, duration } from "../../ui/time";
 import { IncidentRow } from "../incidents";
-import { historyStage } from "../../stage/model";
-import { Stage } from "../../stage/stage";
 import { EndpointForm } from "./endpoint-form";
 import { HealthHistory, ResponseChart, StateText } from "./health";
 import { describeEndpoint, summarizeChecks } from "./model";
@@ -115,11 +113,7 @@ function EndpointReport({
   return (
     <article className="pb-8 md:pb-10">
       <title>{`${endpoint.name} – Commitopsy`}</title>
-      <Stage
-        model={health.data && historyStage(health.data.healthChecks, 60)}
-        start={last ? "Its latest checks. Taller took longer to answer." : null}
-        end={last ? "Latest" : null}
-      >
+      <PageTop>
         <Link
           to="/w/$workspaceId/endpoints"
           params={{ workspaceId: workspace.id }}
@@ -143,13 +137,13 @@ function EndpointReport({
             </div>
           ) : null}
         </div>
-      </Stage>
+      </PageTop>
 
       <section
         aria-label="Health now"
-        className={`${panelClass} ${panelInset} mt-8 py-6 md:py-8`}
+        className={`${panelClass} ${panelInset} py-6 md:py-8`}
       >
-        <p className="text-title tracking-tight [&>span]:font-bold">
+        <p className="text-title [&>span]:font-semibold">
           {health.data ? (
             <StateText
               state={describeEndpoint(

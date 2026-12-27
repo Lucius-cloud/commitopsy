@@ -8,8 +8,8 @@ import type { Workspace } from "../../api/contracts";
 import { endpointsQuery, recentIncidentsQuery } from "../../api/queries";
 import { Button } from "../../ui/button";
 import { Dialog } from "../../ui/dialog";
-import { PageHeader, panelClass, panelInset } from "../../ui/page";
-import { SignalStage, Signals } from "../overview-signals";
+import { PageHeader, PageTop, panelClass, panelInset } from "../../ui/page";
+import { Signals } from "../overview-signals";
 import { EndpointForm } from "./endpoint-form";
 
 // The API has no combined list of endpoints and their health, so each row
@@ -34,11 +34,7 @@ export function EndpointsPage({ workspace }: { workspace: Workspace }) {
   return (
     <div className="pb-10 md:pb-16">
       <title>{`Endpoints – ${workspace.name} – Commitopsy`}</title>
-      <SignalStage
-        workspaceId={workspace.id}
-        endpoints={endpoints}
-        incidents={incidents.data?.incidents}
-      >
+      <PageTop>
         <PageHeader
           title="Endpoints"
           action={canManage && endpoints?.length ? add : null}
@@ -46,11 +42,11 @@ export function EndpointsPage({ workspace }: { workspace: Workspace }) {
           Addresses Commitopsy checks on a schedule, to notice when something
           starts failing.
         </PageHeader>
-      </SignalStage>
+      </PageTop>
 
       {endpoints ? (
         endpoints.length === 0 ? (
-          <div className={`${panelClass} ${panelInset} mt-10 py-8`}>
+          <div className={`${panelClass} ${panelInset} py-8`}>
             <p className="text-lg font-semibold">No endpoints are monitored yet</p>
             <p className="mt-1 mb-5 max-w-xl text-ink-soft">
               {canManage
@@ -61,7 +57,7 @@ export function EndpointsPage({ workspace }: { workspace: Workspace }) {
           </div>
         ) : (
           <>
-            <div className={`${panelClass} mt-10`}>
+            <div className={panelClass}>
               <h2 className={`${panelInset} py-4 text-lg font-semibold`}>
                 Every endpoint on the same clock
               </h2>
@@ -84,7 +80,7 @@ export function EndpointsPage({ workspace }: { workspace: Workspace }) {
           </>
         )
       ) : query.isError ? (
-        <div role="alert" className="mt-10">
+        <div role="alert">
           <p>{describeError(query.error)}</p>
           <Button
             className="mt-3"
@@ -95,7 +91,7 @@ export function EndpointsPage({ workspace }: { workspace: Workspace }) {
           </Button>
         </div>
       ) : (
-        <p role="status" className="mt-10 text-ink-soft">
+        <p role="status" className="text-ink-soft">
           Loading…
         </p>
       )}

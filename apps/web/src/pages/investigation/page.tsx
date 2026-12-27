@@ -8,15 +8,11 @@ import { investigationQuery } from "../../api/queries";
 import { Button, controlClass, secondaryClass } from "../../ui/button";
 import { Fact, Facts } from "../../ui/facts";
 import { MessagePage } from "../../ui/message-page";
-import { evidenceStage } from "../../stage/model";
-import { Stage } from "../../stage/stage";
-import { PageTitle, panelClass, panelInset } from "../../ui/page";
+import { PageTitle, PageTop, panelClass, panelInset } from "../../ui/page";
 import { dateTime, duration, timeZone } from "../../ui/time";
 import { EvidenceDetails } from "./details";
 import {
   associatedKeys,
-  buildAxis,
-  buildConnectors,
   buildRows,
   limitRows,
   sourceAtFailure
@@ -145,21 +141,6 @@ function Report({
     : limitRows(rows, new Set([...associated, selected]), SHOWN_ROWS);
 
   const failing = incident.status === "open";
-  const axis = useMemo(
-    () => buildAxis(investigation, loadedAt),
-    [investigation, loadedAt]
-  );
-  const model = useMemo(() => {
-    // The rows closest to the failure, so none are lost in the distance.
-    const near = limitRows(rows, associated, 6);
-    return evidenceStage(
-      near,
-      buildConnectors(near, axis),
-      investigation.healthChecks,
-      axis,
-      incident.status === "open"
-    );
-  }, [investigation, rows, associated, axis, incident.status]);
   const lasted =
     (incident.recoveredAt ? Date.parse(incident.recoveredAt) : loadedAt) -
     Date.parse(incident.startedAt);
@@ -189,17 +170,7 @@ function Report({
   return (
     <article className="pb-8 md:pb-10">
       <title>{`${title} – Commitopsy`}</title>
-      <Stage
-        model={model}
-        tall
-        failureLabel="First failure"
-        start={`${duration(workflowEvidence.correlationWindowMs)} before`}
-        end={
-          failing && !axis.continues
-            ? "Now"
-            : `${duration(axis.end - axis.failure)} after`
-        }
-      >
+      <PageTop>
         <Link
           to="/w/$workspaceId/incidents"
           params={{ workspaceId }}
@@ -223,10 +194,10 @@ function Report({
             </p>
           ) : null}
         </header>
-      </Stage>
+      </PageTop>
 
       <dl
-        className={`${panelClass} ${panelInset} mt-6 grid gap-x-8 gap-y-6 py-6 sm:grid-cols-2 lg:grid-cols-4`}
+        className={`${panelClass} ${panelInset} grid gap-x-8 gap-y-6 py-6 sm:grid-cols-2 lg:grid-cols-4`}
       >
         {findings.map(([name, finding]) => (
           <div key={name}>

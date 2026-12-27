@@ -4,6 +4,7 @@ import type {
   HealthCheck,
   IncidentPage
 } from "../api/contracts";
+import type { FieldShape } from "../field/scene";
 
 export interface Lane {
   /** gap: this kind of evidence is not being recorded. */
@@ -185,4 +186,39 @@ export function nearestCheck(
     first
   );
   return distance(nearest) < (end - start) / 20 ? nearest : null;
+}
+
+/**
+ * A row of posts for each endpoint, with time across. Taller ones took longer
+ * to answer, and a red one failed.
+ */
+export function healthShape(
+  endpoints: HealthCheck[][],
+  { start, end }: SignalWindow,
+  columns: number,
+  rows: number
+): FieldShape {
+  // Below the ground, where nothing was checked.
+  const heights = new Float32Array(columns * rows).fill(-0.4);
+  const tones = new Float32Array(columns * rows);
+  const slowest = Math.max(
+    1,
+    ...endpoints.flat().map(({ latencyMs }) => latencyMs)
+  );
+
+  endpoints.slice(0, rows).forEach((checks, row) => {
+    for (const { checkedAt, latencyMs, outcome } of checks) {
+      const share = (Date.parse(checkedAt) - start) / (end - start);
+      if (!(share >= 0 && share <= 1)) continue;
+
+      const index =
+        row * columns + Math.min(Math.floor(share * columns), columns - 1);
+      if (outcome !== "healthy") tones[index] = -1;
+      heights[index] = tones[index]
+        ? 0.14
+        : Math.max(heights[index]!, 0.2 + 1.7 * (latencyMs / slowest));
+    }
+  });
+
+  return { heights, tones };
 }

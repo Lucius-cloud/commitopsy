@@ -6,9 +6,7 @@ import { describeError } from "../api/client";
 import type { IncidentPage, Workspace } from "../api/contracts";
 import { incidentsQuery } from "../api/queries";
 import { Button } from "../ui/button";
-import { outageStage } from "../stage/model";
-import { Stage } from "../stage/stage";
-import { PageHeader, panelClass, panelInset, rowsClass } from "../ui/page";
+import { PageHeader, PageTop, panelClass, panelInset, rowsClass } from "../ui/page";
 import { dateTime, duration } from "../ui/time";
 
 type Incident = IncidentPage["incidents"][number];
@@ -23,30 +21,25 @@ export function IncidentsPage({ workspace }: { workspace: Workspace }) {
   return (
     <div className="pb-10 md:pb-16">
       <title>{`Incidents – ${workspace.name} – Commitopsy`}</title>
-      <Stage
-        model={incidents && outageStage(incidents, 6)}
-        start={
-          incidents?.length ? "Each light is an outage, newest in front." : null
-        }
-      >
+      <PageTop>
         <PageHeader title="Incidents">
           Two failed health checks in a row open an incident. Open one to see
           what changed before it.
         </PageHeader>
-      </Stage>
+      </PageTop>
 
       {incidents === undefined ? (
         query.isError ? null : (
-          <p role="status" className="mt-10 text-ink-soft">
+          <p role="status" className="text-ink-soft">
             Loading…
           </p>
         )
       ) : incidents.length === 0 ? (
-        <p className={`${panelClass} mt-10 p-6 text-lg font-medium`}>
+        <p className={`${panelClass} p-6 text-lg font-medium`}>
           No incidents have been recorded in this workspace.
         </p>
       ) : (
-        <div className={`${panelClass} mt-10`}>
+        <div className={panelClass}>
           <p className={`${panelInset} py-4 text-sm text-ink-soft`}>
             Longer bars failed for longer. An open incident runs off the edge.
           </p>

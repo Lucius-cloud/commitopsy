@@ -1,54 +1,52 @@
 @import "tailwindcss";
-@import "@fontsource-variable/atkinson-hyperlegible-next";
-@import "@fontsource-variable/atkinson-hyperlegible-mono";
+@import "@fontsource-variable/mona-sans";
+@import "@fontsource-variable/geist-mono";
+
+/* Tall enough for a scene and its text to share one screen. */
+@custom-variant tall (
+  @media (min-height: 38rem), (min-width: 64rem) and (min-height: 30rem)
+);
 
 /*
  * Two hues carry meaning and nothing else uses them:
  * - fail: an observed failure.
- * - trail: evidence, and the actions a person can take.
+ * - trail: evidence.
  *
- * Healthy and uncertain states stay neutral. Certainty is shown by line
- * style and words, because an amber was indistinguishable from the red for
- * people with red-green colour blindness.
+ * Everything else, buttons included, is ink on a neutral ground. Healthy and
+ * uncertain states stay neutral too. Certainty is shown by line style and
+ * words, because an amber was indistinguishable from the red for people with
+ * red-green colour blindness.
  */
 :root {
   color-scheme: light;
-  --surface: #eef2f1;
-  --raised: #fafcfb;
-  --hover: #e1e8e6;
-  --line: #c5d0cd;
-  --line-strong: #768a87;
-  --ink: #14272a;
-  --ink-soft: #4f6265;
+  --surface: #f5f6f7;
+  --raised: #ffffff;
+  --hover: #eceef0;
+  --line: #dee1e5;
+  --line-strong: #7a828b;
+  --ink: #14171a;
+  --ink-soft: #565d66;
+  --ink-hover: #33383e;
   --fail: #c8321f;
-  --trail: #3d4fd1;
-  --trail-hover: #3040b4;
-  --on-trail: #ffffff;
-  --backdrop: rgb(20 39 42 / 0.45);
-  --shadow: 0 8px 24px rgb(20 39 42 / 0.14);
-  --edge: transparent;
-  --glow: transparent;
+  --trail: #1a56db;
+  --backdrop: rgb(20 23 26 / 0.4);
+  --shadow: 0 12px 32px rgb(20 23 26 / 0.12);
 }
 
 [data-theme="dark"] {
   color-scheme: dark;
-  /* A night sky rather than black, so the stars have somewhere to be. */
-  --surface: #090d17;
-  --raised: #111828;
-  --hover: #1b2438;
-  --line: #28334b;
-  --line-strong: #7784a3;
-  --ink: #e9ecf5;
-  --ink-soft: #a3adc4;
-  --fail: #f07a68;
-  --trail: #8d9af5;
-  --trail-hover: #a5b0f8;
-  --on-trail: #090d17;
+  --surface: #0f1113;
+  --raised: #171a1d;
+  --hover: #202428;
+  --line: #2b3035;
+  --line-strong: #7b848d;
+  --ink: #f0f2f4;
+  --ink-soft: #a3abb3;
+  --ink-hover: #d3d8dd;
+  --fail: #ff7b66;
+  --trail: #7fb0ff;
   --backdrop: rgb(0 0 0 / 0.6);
-  --shadow: 0 8px 24px rgb(0 0 0 / 0.4);
-  /* Light from the stage catches the top of a panel. */
-  --edge: rgb(233 236 245 / 0.09);
-  --glow: rgb(98 112 255 / 0.85);
+  --shadow: 0 12px 32px rgb(0 0 0 / 0.45);
 }
 
 @theme inline {
@@ -60,35 +58,37 @@
   --color-line-strong: var(--line-strong);
   --color-ink: var(--ink);
   --color-ink-soft: var(--ink-soft);
+  --color-ink-hover: var(--ink-hover);
   --color-fail: var(--fail);
   --color-trail: var(--trail);
-  --color-trail-hover: var(--trail-hover);
-  --color-on-trail: var(--on-trail);
   --color-backdrop: var(--backdrop);
   --shadow-float: var(--shadow);
-  --shadow-panel: inset 0 1px 0 var(--edge);
-  /* Light from the trail above, falling on the example. */
-  --shadow-stage: 0 -30px 120px -40px color-mix(in srgb, var(--trail) 55%, transparent);
 }
 
+/* Three weights: regular, medium and semibold. Size does the rest. */
 @theme {
-  --font-sans: "Atkinson Hyperlegible Next Variable", system-ui, sans-serif;
+  --font-sans: "Mona Sans Variable", system-ui, sans-serif;
   /* Only for commits, paths and URLs. */
-  --font-mono: "Atkinson Hyperlegible Mono Variable", ui-monospace, monospace;
+  --font-mono: "Geist Mono Variable", ui-monospace, monospace;
 
   --text-sm: 0.875rem;
   --text-sm--line-height: 1.25rem;
   --text-base: 1rem;
   --text-base--line-height: 1.5rem;
-  --text-lg: 1.25rem;
+  --text-lg: 1.125rem;
   --text-lg--line-height: 1.75rem;
-  --text-xl: 1.75rem;
-  --text-xl--line-height: 2.125rem;
-  --text-display: clamp(2.5rem, 1.6rem + 3.6vw, 4.25rem);
-  --text-display--line-height: 1.02;
-
-  --text-title: clamp(2rem, 1.5rem + 2vw, 3.25rem);
-  --text-title--line-height: 1.06;
+  --text-xl: 1.5rem;
+  --text-xl--line-height: 2rem;
+  --text-xl--letter-spacing: -0.015em;
+  --text-title: clamp(1.75rem, 1.5rem + 1.1vw, 2.375rem);
+  --text-title--line-height: 1.15;
+  --text-title--letter-spacing: -0.022em;
+  --text-display: clamp(2.125rem, 1.6rem + 2.2vw, 3.25rem);
+  --text-display--line-height: 1.1;
+  --text-display--letter-spacing: -0.028em;
+  --text-hero: clamp(2.75rem, 1.9rem + 3.6vw, 4.75rem);
+  --text-hero--line-height: 1.04;
+  --text-hero--letter-spacing: -0.035em;
 
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
 }
@@ -109,6 +109,9 @@
   h1,
   h2 {
     text-wrap: balance;
+    word-spacing: 0.05em;
+    /* Digits only line up in tables and times. */
+    font-variant-numeric: normal;
   }
 }
 
@@ -130,92 +133,25 @@
   }
 }
 
-/* Evidence gives off light, as it does on the stage. Dark theme only. */
-@utility trail-lit {
-  filter: drop-shadow(0 0 5px var(--glow));
-}
+/* The playhead is drawn by the page. This is only what can be grabbed. */
+@utility player {
+  appearance: none;
+  background: transparent;
+  cursor: ew-resize;
+  border-radius: 0.5rem;
+  /* Dragging sideways seeks; up and down still scrolls the page. */
+  touch-action: pan-y;
 
-/* The stage before it is drawn, or where it can't be: the same horizon. */
-@utility stage-sky {
-  background-image: radial-gradient(
-    60% 9rem at 50% calc(100% - 13rem),
-    color-mix(in srgb, var(--trail) 26%, transparent),
-    transparent
-  );
-}
-
-/* Landing page only: type as large as the screen allows. */
-@utility text-monument {
-  font-size: clamp(3.25rem, 13.5vw, 13rem);
-  font-weight: 800;
-  line-height: 0.9;
-  letter-spacing: -0.02em;
-  overflow-wrap: normal;
-}
-
-@utility late-arrival {
-  animation: late-arrival 400ms var(--ease-out) 2s backwards;
-}
-
-@keyframes late-arrival {
-  from {
-    opacity: 0;
+  &::-webkit-slider-thumb {
+    appearance: none;
+    width: 2.75rem;
+    height: 3.5rem;
+    background: transparent;
   }
-}
-
-/* Letters that pop up in turn, and are erased from the end. */
-@utility typed {
-  & > span > span > span {
-    display: inline-block;
-    opacity: 0;
-    scale: 0.4;
-    transition:
-      opacity 60ms linear var(--out),
-      scale 60ms linear var(--out);
-  }
-
-  &[data-shown] > span > span > span {
-    opacity: 1;
-    scale: 1;
-    transition:
-      opacity 90ms linear var(--in),
-      scale 260ms cubic-bezier(0.34, 1.7, 0.5, 1) var(--in);
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    & > span > span > span {
-      transition: none !important;
-    }
-  }
-}
-
-/* An excuse, crossed out by the trail as it scrolls into view. */
-@utility struck {
-  text-decoration: none;
-  background: linear-gradient(var(--trail), var(--trail)) no-repeat 0 58% / 100% 4px;
-
-  @supports (animation-timeline: view()) {
-    @media (prefers-reduced-motion: no-preference) {
-      animation: strike linear both;
-      animation-timeline: view();
-      animation-range: entry 100% cover 45%;
-    }
-  }
-}
-
-@keyframes strike {
-  from {
-    background-size: 0 4px;
-  }
-}
-
-/* Draws a line across the page as it scrolls into view. */
-@utility line-travel {
-  @supports (animation-timeline: view()) {
-    @media (prefers-reduced-motion: no-preference) {
-      animation: trail-reveal linear both;
-      animation-timeline: view();
-      animation-range: entry 0% cover 48%;
-    }
+  &::-moz-range-thumb {
+    width: 2.75rem;
+    height: 3.5rem;
+    border: 0;
+    background: transparent;
   }
 }

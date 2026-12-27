@@ -1,6 +1,5 @@
 import {
   useMutation,
-  useQueries,
   useQuery,
   useQueryClient
 } from "@tanstack/react-query";
@@ -26,10 +25,8 @@ import {
 import { Button, controlClass, secondaryClass } from "../../ui/button";
 import { Fact, Facts } from "../../ui/facts";
 import { Field, inputClass } from "../../ui/field";
-import { PageHeader, panelClass, panelInset, rowsClass } from "../../ui/page";
+import { PageHeader, PageTop, panelClass, panelInset, rowsClass } from "../../ui/page";
 import { dateTime } from "../../ui/time";
-import { sourceStage } from "../../stage/model";
-import { Stage } from "../../stage/stage";
 import { ConnectButton } from "./connect-button";
 import {
   describeStatus,
@@ -48,10 +45,7 @@ export function GithubPage({ workspace }: { workspace: Workspace }) {
   return (
     <div className="pb-10 md:pb-16">
       <title>{`GitHub – ${workspace.name} – Commitopsy`}</title>
-      <SourceStage
-        workspaceId={workspace.id}
-        connected={Boolean(installations?.length)}
-      >
+      <PageTop>
         <PageHeader
           title="GitHub"
           action={
@@ -63,11 +57,11 @@ export function GithubPage({ workspace }: { workspace: Workspace }) {
           The accounts whose deployments, workflow runs and pushes are recorded
           as evidence for incidents.
         </PageHeader>
-      </SourceStage>
+      </PageTop>
 
       {installations === undefined ? (
         query.isError ? (
-          <div role="alert" className="mt-10">
+          <div role="alert">
             <p>{describeError(query.error)}</p>
             <Button
               className="mt-3"
@@ -78,7 +72,7 @@ export function GithubPage({ workspace }: { workspace: Workspace }) {
             </Button>
           </div>
         ) : (
-          <p role="status" className="mt-10 text-ink-soft">
+          <p role="status" className="text-ink-soft">
             Loading…
           </p>
         )
@@ -115,46 +109,6 @@ export function GithubPage({ workspace }: { workspace: Workspace }) {
   );
 }
 
-/** A light for each endpoint that has a repository to be compared with. */
-function SourceStage({
-  workspaceId,
-  connected,
-  children
-}: {
-  workspaceId: string;
-  connected: boolean;
-  children: ReactNode;
-}) {
-  const endpoints = useQuery({
-    ...endpointsQuery(workspaceId),
-    enabled: connected
-  });
-  const sources = useQueries({
-    queries: (connected ? (endpoints.data ?? []) : [])
-      .slice(0, 6)
-      .map(({ id }) => deploymentSourcesQuery(workspaceId, String(id)))
-  });
-  const linked = sources.map(
-    ({ data }) => data?.some(({ retiredAt }) => retiredAt === null) ?? false
-  );
-  const loading =
-    connected &&
-    (endpoints.isPending || sources.some(({ isPending }) => isPending));
-
-  return (
-    <Stage
-      model={loading ? undefined : sourceStage(linked)}
-      start={
-        linked.includes(true)
-          ? "Each light is an endpoint with a repository to compare it with."
-          : null
-      }
-    >
-      {children}
-    </Stage>
-  );
-}
-
 const Empty = ({
   title,
   children
@@ -162,7 +116,7 @@ const Empty = ({
   title: string;
   children: ReactNode;
 }) => (
-  <div className={`${panelClass} ${panelInset} mt-10 py-8`}>
+  <div className={`${panelClass} ${panelInset} py-8`}>
     <p className="text-lg font-semibold">{title}</p>
     <div className="mt-1 max-w-xl text-ink-soft">{children}</div>
   </div>
@@ -209,7 +163,7 @@ function Installation({
       className={`${panelClass} ${panelInset} mt-6 py-6`}
     >
       <div className="flex flex-wrap items-start justify-between gap-4">
-        <h2 id={titleId} className="text-xl font-bold wrap-anywhere">
+        <h2 id={titleId} className="text-xl font-semibold wrap-anywhere">
           {accountLogin}
         </h2>
         {canManage && status !== "removed" ? (
@@ -431,7 +385,7 @@ function EndpointSources({ workspaceId }: { workspaceId: string }) {
   return (
     <section
       aria-labelledby="usage-title"
-      className={`${panelClass} ${panelInset} mt-10 py-6`}
+      className={`${panelClass} ${panelInset} py-6`}
     >
       <h2 id="usage-title" className="text-lg font-semibold">
         What each endpoint is compared with
@@ -504,7 +458,7 @@ function EndpointSource({
           aria-hidden
           className={clsx(
             "hidden border-t-[3px] md:block",
-            source ? "trail-lit border-trail" : "border-dotted border-line-strong"
+            source ? "border-trail" : "border-dotted border-line-strong"
           )}
         />
         {source ? (
