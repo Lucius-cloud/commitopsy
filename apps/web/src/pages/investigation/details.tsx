@@ -5,8 +5,11 @@ import type { Investigation } from "../../api/contracts";
 import { Button, controlClass, secondaryClass } from "../../ui/button";
 import { Fact, Facts } from "../../ui/facts";
 import { HealthTable } from "../health-table";
+import { Suspect } from "../../ui/suspect";
 import { clock, dateTime, duration } from "../../ui/time";
+import { speakingTime, Words } from "../../ui/words";
 import {
+  associatedKeys,
   healthRoles,
   type DeploymentRow,
   type EvidenceRow,
@@ -17,7 +20,8 @@ import {
   describePush,
   describeRunNote,
   describeRunState,
-  describeTrigger
+  describeTrigger,
+  statement
 } from "./wording";
 
 export function EvidenceDetails({
@@ -28,11 +32,31 @@ export function EvidenceDetails({
   row: EvidenceRow | null;
   investigation: Investigation;
 }) {
-  if (row === null) return <HealthDetails investigation={investigation} />;
-  return row.kind === "run" ? (
-    <RunDetails row={row} />
-  ) : (
-    <DeploymentDetails row={row} />
+  const says = statement(row, investigation.incident.startedAt);
+
+  return (
+    <>
+      <div className="mb-8 flex items-center gap-5">
+        <span className="w-16 shrink-0 overflow-clip border-b-2 border-ink-soft">
+          <Suspect
+            kind={row?.kind ?? "health"}
+            linked={row !== null && associatedKeys(investigation).has(row.key)}
+            talking={speakingTime(says)}
+            className={row ? "h-18 w-full" : "size-16"}
+          />
+        </span>
+        <p className="max-w-xl text-xl font-semibold text-balance">
+          <Words>{`“${says}”`}</Words>
+        </p>
+      </div>
+      {row === null ? (
+        <HealthDetails investigation={investigation} />
+      ) : row.kind === "run" ? (
+        <RunDetails row={row} />
+      ) : (
+        <DeploymentDetails row={row} />
+      )}
+    </>
   );
 }
 
@@ -110,9 +134,7 @@ function DeploymentDetails({ row }: { row: DeploymentRow }) {
               ))}
         </Fact>
         {row.links.some(({ detail }) => !detail.matchesMappedEnvironment) ? (
-          <Fact name="Environment">
-            Not the one this endpoint is linked to
-          </Fact>
+          <Fact name="Environment">Not the one this endpoint is linked to</Fact>
         ) : null}
       </Facts>
       {row.statuses.length > 0 ? (
@@ -162,7 +184,7 @@ function HealthDetails({ investigation }: { investigation: Investigation }) {
   return (
     <>
       <Heading>Health checks</Heading>
-      <p className="mt-1 text-ink-soft">
+      <p className="-mt-3 text-ink-soft">
         {investigation.endpoint.enabled
           ? `Checked every ${duration(investigation.endpoint.intervalSeconds * 1000)}.`
           : "Checks are paused now."}
@@ -180,12 +202,12 @@ function HealthDetails({ investigation }: { investigation: Investigation }) {
 }
 
 const Heading = ({ children }: { children: ReactNode }) => (
-  <h2 className="text-lg font-semibold wrap-anywhere">{children}</h2>
+  <h2 className="mb-4 text-lg font-semibold wrap-anywhere">{children}</h2>
 );
 
 function Notes({ notes }: { notes: string[] }) {
   return notes.length === 0 ? null : (
-    <ul className="mt-2 space-y-1">
+    <ul className="mb-6 space-y-1">
       {notes.map((note) => (
         <li key={note}>{note}</li>
       ))}

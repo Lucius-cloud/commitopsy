@@ -8,7 +8,7 @@ import type { Workspace } from "../../api/contracts";
 import { endpointsQuery, recentIncidentsQuery } from "../../api/queries";
 import { Button } from "../../ui/button";
 import { Dialog } from "../../ui/dialog";
-import { PageHeader, PageTop, panelClass, panelInset } from "../../ui/page";
+import { PageHeader, PageTop } from "../../ui/page";
 import { Signals } from "../overview-signals";
 import { EndpointForm } from "./endpoint-form";
 
@@ -46,8 +46,8 @@ export function EndpointsPage({ workspace }: { workspace: Workspace }) {
 
       {endpoints ? (
         endpoints.length === 0 ? (
-          <div className={`${panelClass} ${panelInset} py-8`}>
-            <p className="text-lg font-semibold">No endpoints are monitored yet</p>
+          <div className="border-t border-line py-10">
+            <p className="text-xl font-semibold">No endpoints are monitored yet</p>
             <p className="mt-1 mb-5 max-w-xl text-ink-soft">
               {canManage
                 ? "Add the health page of a service you deploy. Checks start right away."
@@ -57,10 +57,8 @@ export function EndpointsPage({ workspace }: { workspace: Workspace }) {
           </div>
         ) : (
           <>
-            <div className={panelClass}>
-              <h2 className={`${panelInset} py-4 text-lg font-semibold`}>
-                Every endpoint on the same clock
-              </h2>
+            <div className="border-t border-line">
+              <h2 className="sr-only">Every endpoint on the same clock</h2>
               <Signals
                 workspaceId={workspace.id}
                 endpoints={endpoints}
@@ -106,7 +104,7 @@ export function EndpointsPage({ workspace }: { workspace: Workspace }) {
           existing={endpoints ?? []}
           onCancel={() => setAdding(false)}
           onSaved={({ id, name }) => {
-            toast.success(`${name} is now being checked.`);
+            toast.success(`${name} is now being checked. No pressure.`);
             void navigate({
               to: "/w/$workspaceId/endpoints/$endpointId",
               params: { workspaceId: workspace.id, endpointId: String(id) }

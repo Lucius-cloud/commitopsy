@@ -29,6 +29,8 @@
   --ink-hover: #33383e;
   --fail: #c8321f;
   --trail: #1a56db;
+  --suspect: #1a56db;
+  --bystander: #8b949e;
   --backdrop: rgb(20 23 26 / 0.4);
   --shadow: 0 12px 32px rgb(20 23 26 / 0.12);
 }
@@ -45,6 +47,8 @@
   --ink-hover: #d3d8dd;
   --fail: #ff7b66;
   --trail: #7fb0ff;
+  --suspect: #2b6bf0;
+  --bystander: #5d6771;
   --backdrop: rgb(0 0 0 / 0.6);
   --shadow: 0 12px 32px rgb(0 0 0 / 0.45);
 }
@@ -61,6 +65,10 @@
   --color-ink-hover: var(--ink-hover);
   --color-fail: var(--fail);
   --color-trail: var(--trail);
+  --color-suspect: var(--suspect);
+  --color-bystander: var(--bystander);
+  --color-eye: #ffffff;
+  --color-pupil: #14171a;
   --color-backdrop: var(--backdrop);
   --shadow-float: var(--shadow);
 }
@@ -154,4 +162,91 @@
     border: 0;
     background: transparent;
   }
+}
+
+/* A word being said. */
+@utility word-pop {
+  animation: word-pop 260ms var(--ease-out) backwards;
+
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+}
+
+@keyframes word-pop {
+  from {
+    opacity: 0;
+    transform: translateY(0.4em) scale(0.92);
+  }
+}
+
+@utility mouth {
+  animation: mouth 180ms ease-in-out;
+
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+}
+
+@keyframes mouth {
+  50% {
+    transform: scale(0.7, 3.2);
+  }
+}
+
+/* Suspects blink when somebody turns to them. */
+@utility eye {
+  :is(button:hover, button:focus-visible) & {
+    animation: blink 220ms ease-in-out;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    animation: none !important;
+  }
+}
+
+@keyframes blink {
+  50% {
+    transform: scaleY(0.08);
+  }
+}
+
+/* Being accused comes as a shock. */
+@utility startled {
+  @media (prefers-reduced-motion: no-preference) {
+    animation: startled 320ms ease-out;
+  }
+}
+
+@keyframes startled {
+  20% {
+    transform: translate(-5px, -10px);
+  }
+  45% {
+    transform: translate(5px, -4px);
+  }
+  70% {
+    transform: translate(-3px, 0);
+  }
+}
+
+@utility stamp {
+  transform: rotate(-4deg);
+
+  @media (prefers-reduced-motion: no-preference) {
+    animation: stamp 200ms var(--ease-out) backwards;
+  }
+}
+
+@keyframes stamp {
+  from {
+    opacity: 0;
+    transform: rotate(-9deg) scale(1.6);
+  }
+}
+
+/* Light falling on one place in a dark room. */
+@utility lamp {
+  background: linear-gradient(rgb(255 255 255 / 0.2), rgb(255 255 255 / 0.05));
+  clip-path: polygon(38% 0, 62% 0, 100% 100%, 0 100%);
 }

@@ -10,10 +10,20 @@ import {
   describeHealth,
   describeIncidents,
   headline,
-  healthShape,
   nearestCheck,
+  remarks,
   signalWindow
 } from "../src/pages/overview-model";
+import type { EvidenceRow } from "../src/pages/investigation/model";
+import {
+  columnAt,
+  failures,
+  healthLandscape,
+  incidentLandscape,
+  laneRow,
+  placeIncidents
+} from "../src/pages/landscape-model";
+import { COLUMNS } from "../src/field/terrain";
 import {
   landscape,
   LAST,
@@ -24,28 +34,81 @@ import { at, check, endpoint, incident, installation } from "./fixtures";
 
 afterEach(() => vi.unstubAllGlobals());
 
-describe("healthShape", () => {
-  const window = { start: Date.parse(at(-10)), end: Date.parse(at(0)), live: true };
+describe("landscapes", () => {
+  const span = { start: Date.parse(at(-15)), end: Date.parse(at(7.5)) };
+  const between = (from: number, to: number) =>
+    Array.from({ length: to - from + 1 }, (_, index) =>
+      check(index + 1, from + index)
+    ) as HealthCheck[];
+  const failed = ({ tones }: { tones: Float32Array }) =>
+    tones.filter((tone) => tone < 0).length;
 
-  it("puts checks on the clock and leaves out older ones", () => {
-    const { heights, tones } = healthShape(
-      [[check(3, -1), check(2, -9), check(1, -20)]] as HealthCheck[][],
-      window,
-      10,
-      1
-    );
-    expect([...heights].map((height) => height > 0)).toEqual([
-      false, true, false, false, false, false, false, false, false, true
+  it("finds failed checks that follow each other, in any order", () => {
+    const checks = [check(1, -2), check(2, 0), check(3, 1), check(5, 3)];
+    const recovered = { ...check(4, 2), outcome: "healthy" };
+    const found = failures([...checks, recovered].reverse() as HealthCheck[]);
+
+    expect(found).toEqual([
+      { start: Date.parse(at(0)), end: Date.parse(at(1)) },
+      { start: Date.parse(at(3)), end: Date.parse(at(3)) }
     ]);
-    expect([...tones].every((tone) => tone === 0)).toBe(true);
   });
 
-  it("never lets a healthy check hide a failed one beside it", () => {
-    const failed = { ...check(1, -5), outcome: "unhealthy" };
-    for (const checks of [[check(2, -4), failed], [failed, check(2, -4)]]) {
-      const { tones } = healthShape([checks] as HealthCheck[][], window, 2, 1);
-      expect(tones[1]).toBe(-1);
-    }
+  it("sinks where checks failed, and not before that moment", () => {
+    const checks = between(-15, 7);
+    expect(failed(healthLandscape([checks], span, span.end))).toBeGreaterThan(0);
+    expect(
+      failed(healthLandscape([checks], span, Date.parse(at(-3))))
+    ).toBe(0);
+    expect(failed(healthLandscape([between(-15, -1)], span, span.end))).toBe(0);
+  });
+
+  it("raises the ground where an endpoint was slow to answer", () => {
+    const slow = { ...check(1, -5), latencyMs: 900 };
+    const { heights } = healthLandscape(
+      [[slow, check(2, -10)] as HealthCheck[]],
+      span,
+      span.end
+    );
+    const height = (minute: number) =>
+      heights[
+        laneRow(0, 1) * COLUMNS +
+          Math.round(columnAt(Date.parse(at(minute)), span))
+      ]!;
+    expect(height(-5)).toBeGreaterThan(height(-10));
+  });
+
+  it("shows a change only from when it began, and marks what is linked", () => {
+    const row = {
+      kind: "run",
+      key: "run-1",
+      start: Date.parse(at(-9)),
+      end: Date.parse(at(-3))
+    } as EvidenceRow;
+    const linked = (moment: number, keys: string[]) =>
+      incidentLandscape(
+        between(-15, 7),
+        [row],
+        [],
+        new Set(keys),
+        span,
+        Date.parse(at(moment))
+      ).tones.filter((tone) => tone > 0).length;
+
+    expect(linked(-10, ["run-1"])).toBe(0);
+    expect(linked(7, ["run-1"])).toBeGreaterThan(linked(-6, ["run-1"]));
+    expect(linked(7, [])).toBe(0);
+  });
+
+  it("gives longer incidents larger craters", () => {
+    const [short, long] = placeIncidents(
+      [
+        incident({ recoveredAt: at(3), status: "resolved" }),
+        incident({ recoveredAt: at(90), status: "resolved" })
+      ] as never,
+      Date.parse(at(200))
+    );
+    expect(long!.radius).toBeGreaterThan(short!.radius);
   });
 });
 
@@ -158,6 +221,18 @@ describe("overview signals", () => {
 });
 
 describe("overview descriptions", () => {
+  it("only calls it quiet when something is being checked", () => {
+    const quiet = describeIncidents({
+      incidents: [],
+      page: { hasMore: false, nextCursor: null }
+    });
+
+    expect(remarks(undefined, quiet)).toEqual([]);
+    expect(remarks([], quiet)[0]).toContain("Nothing to watch yet");
+    expect(remarks([endpoint({ enabled: false })], quiet)[0]).toContain("paused");
+    expect(remarks([endpoint()], quiet)[0]).toContain("No open incidents");
+  });
+
   const github = (over = {}) => installation(over) as never;
   const incidents = (items: unknown[], hasMore = false) =>
     ({ incidents: items, page: { hasMore } }) as never;

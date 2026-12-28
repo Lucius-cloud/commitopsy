@@ -25,7 +25,7 @@ import {
 import { Button, controlClass, secondaryClass } from "../../ui/button";
 import { Fact, Facts } from "../../ui/facts";
 import { Field, inputClass } from "../../ui/field";
-import { PageHeader, PageTop, panelClass, panelInset, rowsClass } from "../../ui/page";
+import { PageHeader, PageTop, rowsClass, Section } from "../../ui/page";
 import { dateTime } from "../../ui/time";
 import { ConnectButton } from "./connect-button";
 import {
@@ -116,9 +116,9 @@ const Empty = ({
   title: string;
   children: ReactNode;
 }) => (
-  <div className={`${panelClass} ${panelInset} py-8`}>
-    <p className="text-lg font-semibold">{title}</p>
-    <div className="mt-1 max-w-xl text-ink-soft">{children}</div>
+  <div className="border-t border-line py-10">
+    <p className="text-xl font-semibold">{title}</p>
+    <div className="mt-2 max-w-xl text-lg text-ink-soft">{children}</div>
   </div>
 );
 
@@ -158,16 +158,17 @@ function Installation({
   });
 
   return (
-    <section
-      aria-labelledby={titleId}
-      className={`${panelClass} ${panelInset} mt-6 py-6`}
-    >
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <h2 id={titleId} className="text-xl font-semibold wrap-anywhere">
-          {accountLogin}
-        </h2>
-        {canManage && status !== "removed" ? (
-          <div className="flex flex-wrap gap-3">
+    <Section
+      id={titleId}
+      title={accountLogin}
+      note={
+        repositoriesSyncedAt
+          ? `Repositories last refreshed ${dateTime(repositoriesSyncedAt)}.`
+          : "Its repositories haven’t been loaded yet."
+      }
+      aside={
+        canManage && status !== "removed" ? (
+          <>
             <Button pending={sync.isPending} onClick={() => sync.mutate()}>
               {sync.isPending ? "Refreshing…" : "Refresh repositories"}
             </Button>
@@ -181,13 +182,13 @@ function Installation({
               <ExternalLink aria-hidden size={16} />
               <span className="sr-only">{accountLogin} (new tab)</span>
             </a>
-          </div>
-        ) : null}
-      </div>
-
-      {problem ? <p className="mt-3 max-w-2xl">{problem}</p> : null}
+          </>
+        ) : null
+      }
+    >
+      {problem ? <p className="mb-6 max-w-2xl">{problem}</p> : null}
       {sync.isError ? (
-        <p role="alert" className="mt-3 max-w-2xl">
+        <p role="alert" className="mb-6 max-w-2xl">
           {describeSyncProblem(sync.error)}
         </p>
       ) : null}
@@ -200,9 +201,6 @@ function Installation({
           {repositorySelection === "all"
             ? "All repositories"
             : "Repositories chosen on GitHub"}
-        </Fact>
-        <Fact name="List last refreshed">
-          {repositoriesSyncedAt ? dateTime(repositoriesSyncedAt) : "Never"}
         </Fact>
       </Facts>
 
@@ -217,7 +215,7 @@ function Installation({
               : "The repositories haven’t been loaded yet."}
         </p>
       )}
-    </section>
+    </Section>
   );
 }
 
@@ -300,7 +298,7 @@ function Repository({
     <li className="border-b border-line">
       <details onToggle={(event) => setOpen(event.currentTarget.open)}>
         <summary className="-mx-3 cursor-pointer rounded px-3 py-3 hover:bg-hover">
-          <span className="font-medium wrap-anywhere">{fullName}</span>{" "}
+          <span className="text-lg font-semibold wrap-anywhere">{fullName}</span>{" "}
           <span className="text-sm text-ink-soft">
             {[visibility, state].filter(Boolean).join(", ")}
           </span>
@@ -383,17 +381,11 @@ function EndpointSources({ workspaceId }: { workspaceId: string }) {
   const [limit, setLimit] = useState(STEP);
 
   return (
-    <section
-      aria-labelledby="usage-title"
-      className={`${panelClass} ${panelInset} py-6`}
+    <Section
+      id="usage-title"
+      title="What each endpoint is compared with"
+      note="A solid line means a repository is linked. A dotted one means there is nothing to compare its incidents with. Open an endpoint to change it."
     >
-      <h2 id="usage-title" className="text-lg font-semibold">
-        What each endpoint is compared with
-      </h2>
-      <p className="mt-1 max-w-2xl text-ink-soft">
-        A solid line means a repository is linked. A dotted one means there is
-        nothing to compare its incidents with. Open an endpoint to change it.
-      </p>
       {query.data ? (
         query.data.length === 0 ? (
           <p className="mt-4">
@@ -408,7 +400,7 @@ function EndpointSources({ workspaceId }: { workspaceId: string }) {
           </p>
         ) : (
           <>
-            <ul className={`${rowsClass} mt-4`}>
+            <ul className={rowsClass}>
               {query.data.slice(0, limit).map((endpoint) => (
                 <EndpointSource
                   key={endpoint.id}
@@ -432,7 +424,7 @@ function EndpointSources({ workspaceId }: { workspaceId: string }) {
           {query.isError ? describeError(query.error) : "Loading…"}
         </p>
       )}
-    </section>
+    </Section>
   );
 }
 
@@ -451,20 +443,24 @@ function EndpointSource({
       <Link
         to="/w/$workspaceId/endpoints/$endpointId"
         params={{ workspaceId, endpointId: String(id) }}
-        className="-mx-3 grid gap-x-8 gap-y-1 items-center rounded px-3 py-4 wrap-anywhere hover:bg-hover md:grid-cols-[minmax(0,1fr)_6rem_minmax(0,1.6fr)]"
+        className="-mx-4 grid items-center gap-x-8 gap-y-1 rounded-lg px-4 py-6 wrap-anywhere hover:bg-hover md:grid-cols-[minmax(0,1fr)_minmax(6rem,14rem)_minmax(0,1.3fr)]"
       >
-        <span className="font-medium">{name}</span>
+        <span className="text-lg font-semibold">{name}</span>
         <span
           aria-hidden
           className={clsx(
-            "hidden border-t-[3px] md:block",
-            source ? "border-trail" : "border-dotted border-line-strong"
+            "relative hidden border-t-[3px] md:block",
+            source
+              ? "border-trail before:absolute before:-top-2 before:left-0 before:size-3 before:rounded-full before:bg-trail after:absolute after:-top-2 after:right-0 after:size-3 after:rounded-full after:bg-trail"
+              : "border-dotted border-line-strong"
           )}
         />
         {source ? (
           <span>
-            <span className="block">{source.repositoryFullName}</span>
-            <span className="block text-sm text-ink-soft">
+            <span className="block text-lg font-semibold">
+              {source.repositoryFullName}
+            </span>
+            <span className="block font-mono text-sm text-ink-soft">
               {source.productionWorkflowPath ?? "No production workflow"}
             </span>
           </span>

@@ -90,7 +90,10 @@ const rootRoute = createRootRouteWithContext<{ queryClient: QueryClient }>()({
   ),
   notFoundComponent: () => (
     <MessagePage title="There’s no page here" action={homeLink}>
-      <p>The address may be mistyped, or the page may have moved.</p>
+      <p>
+        It has the perfect alibi: it was never here. The address may be
+        mistyped, or the page may have moved.
+      </p>
     </MessagePage>
   )
 });

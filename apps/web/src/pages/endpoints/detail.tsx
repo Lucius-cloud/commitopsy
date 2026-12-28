@@ -15,7 +15,7 @@ import { Button, controlClass, secondaryClass } from "../../ui/button";
 import { Dialog } from "../../ui/dialog";
 import { MessagePage } from "../../ui/message-page";
 import { Fact, Facts } from "../../ui/facts";
-import { PageTitle, PageTop, panelClass, panelInset, rowsClass } from "../../ui/page";
+import { PageTitle, PageTop, rowsClass, Section } from "../../ui/page";
 import { dateTime, duration } from "../../ui/time";
 import { IncidentRow } from "../incidents";
 import { EndpointForm } from "./endpoint-form";
@@ -105,10 +105,40 @@ function EndpointReport({
       await queryClient.invalidateQueries({
         queryKey: ["workspace", workspace.id, "endpoints"]
       });
-      toast.success(enabled ? "Checks resumed." : "Checks paused.");
+      toast.success(
+        enabled
+          ? "Checks resumed. Eyes open."
+          : "Checks paused. I’ll look away."
+      );
     },
     onError: (error) => toast.error(describeError(error))
   });
+
+  const now = (
+    <div>
+      <p className="text-title [&>span]:font-semibold">
+        {health.data ? (
+          <StateText
+            state={describeEndpoint(
+              endpoint,
+              health.data.healthChecks,
+              health.dataUpdatedAt
+            )}
+          />
+        ) : (
+          <span className="text-ink-soft">
+            {health.isError ? "Health couldn’t load" : "Loading health…"}
+          </span>
+        )}
+      </p>
+      {endpoint.enabled ? null : (
+        <p className="mt-2 max-w-xl text-ink-soft">
+          Failures aren’t noticed while checks are paused, and an open incident
+          stays open.
+        </p>
+      )}
+    </div>
+  );
 
   return (
     <article className="pb-8 md:pb-10">
@@ -131,7 +161,10 @@ function EndpointReport({
           {canManage ? (
             <div className="flex gap-3">
               <Button onClick={() => setEditing(true)}>Edit</Button>
-              <Button pending={toggle.isPending} onClick={() => toggle.mutate()}>
+              <Button
+                pending={toggle.isPending}
+                onClick={() => toggle.mutate()}
+              >
                 {endpoint.enabled ? "Pause checks" : "Resume checks"}
               </Button>
             </div>
@@ -139,71 +172,45 @@ function EndpointReport({
         </div>
       </PageTop>
 
-      <section
-        aria-label="Health now"
-        className={`${panelClass} ${panelInset} py-6 md:py-8`}
-      >
-        <p className="text-title [&>span]:font-semibold">
-          {health.data ? (
-            <StateText
-              state={describeEndpoint(
-                endpoint,
-                health.data.healthChecks,
-                health.dataUpdatedAt
-              )}
-            />
-          ) : (
-            <span className="text-ink-soft">
-              {health.isError ? "Health couldn’t load" : "Loading health…"}
-            </span>
-          )}
-        </p>
-        {endpoint.enabled ? null : (
-          <p className="mt-2 text-ink-soft">
-            Failures aren’t noticed while checks are paused, and an open
-            incident stays open.
-          </p>
+      <section aria-label="Health now" className="pb-14">
+        {health.data && last ? (
+          <ResponseChart checks={health.data.healthChecks}>{now}</ResponseChart>
+        ) : (
+          now
         )}
-        <Facts>
-          <Fact name="Checked every">
-            {duration(endpoint.intervalSeconds * 1000)}
-          </Fact>
-          <Fact name="Last checked">
-            {last ? dateTime(last.checkedAt) : "Not yet"}
-          </Fact>
-          {summary ? (
-            <>
-              <Fact name={`Last ${summary.total} checks`}>
-                {summary.healthy} healthy, {summary.total - summary.healthy}{" "}
-                failed
-              </Fact>
-              <Fact name="Typical response">
-                {summary.typicalMs === null
-                  ? "None were healthy"
-                  : `${summary.typicalMs.toLocaleString()} ms`}
-              </Fact>
-            </>
-          ) : null}
-        </Facts>
-        {last && health.data ? (
-          <div className="mt-8">
-            <ResponseChart checks={health.data.healthChecks} />
-          </div>
-        ) : null}
+        <div className="mt-8">
+          <Facts>
+            <Fact name="Checked every">
+              {duration(endpoint.intervalSeconds * 1000)}
+            </Fact>
+            <Fact name="Last checked">
+              {last ? dateTime(last.checkedAt) : "Not yet"}
+            </Fact>
+            {summary ? (
+              <>
+                <Fact name={`Last ${summary.total} checks`}>
+                  {summary.healthy} healthy, {summary.total - summary.healthy}{" "}
+                  failed
+                </Fact>
+                <Fact name="Typical response">
+                  {summary.typicalMs === null
+                    ? "None were healthy"
+                    : `${summary.typicalMs.toLocaleString()} ms`}
+                </Fact>
+              </>
+            ) : null}
+          </Facts>
+        </div>
       </section>
 
-      <div className="mt-6 grid items-start gap-6 lg:grid-cols-2">
-        <EndpointIncidents workspaceId={workspace.id} endpointId={endpoint.id} />
-        <SourceSection workspace={workspace} endpoint={endpoint} />
-      </div>
+      <EndpointIncidents workspaceId={workspace.id} endpointId={endpoint.id} />
+      <SourceSection workspace={workspace} endpoint={endpoint} />
 
-      <section
-        aria-labelledby="health-title"
-        className={`${panelClass} ${panelInset} mt-6 py-6`}
+      <Section
+        id="health-title"
+        title="Health history"
+        note="Every recorded check, newest first."
       >
-        <h2 id="health-title" className="mb-4 text-lg font-semibold">
-          Health history
-        </h2>
         {last && health.data ? (
           <HealthHistory
             workspaceId={workspace.id}
@@ -226,7 +233,7 @@ function EndpointReport({
         ) : (
           <p className="text-ink-soft">Loading…</p>
         )}
-      </section>
+      </Section>
 
       <Dialog
         open={editing}
@@ -265,48 +272,47 @@ function EndpointIncidents({
   );
 
   return (
-    <section
-      aria-labelledby="incidents-title"
-      className={`${panelClass} ${panelInset} py-6`}
+    <Section
+      id="incidents-title"
+      title="Incidents"
+      aside={
+        incidents &&
+        (incidents.length > SHOWN_INCIDENTS ||
+          (incidents.length > 0 && data?.page.hasMore)) ? (
+          <Link
+            to="/w/$workspaceId/incidents"
+            params={{ workspaceId }}
+            className="rounded py-2 underline underline-offset-4"
+          >
+            See all incidents in this workspace
+          </Link>
+        ) : null
+      }
     >
-      <h2 id="incidents-title" className="text-lg font-semibold">
-        Incidents
-      </h2>
       {incidents ? (
-        <>
-          {incidents.length > 0 ? (
-            <ul className={`${rowsClass} mt-4`}>
-              {incidents.slice(0, SHOWN_INCIDENTS).map((incident) => (
-                <IncidentRow
-                  key={incident.id}
-                  incident={incident}
-                  workspaceId={workspaceId}
-                />
-              ))}
-            </ul>
-          ) : (
-            <p className="mt-1 text-ink-soft">
-              {data?.page.hasMore
-                ? `None among this workspace’s latest ${data.incidents.length} incidents.`
-                : "None have been recorded for this endpoint."}
-            </p>
-          )}
-          {incidents.length > SHOWN_INCIDENTS ||
-          (incidents.length > 0 && data?.page.hasMore) ? (
-            <Link
-              to="/w/$workspaceId/incidents"
-              params={{ workspaceId }}
-              className="mt-3 inline-block rounded py-2 underline underline-offset-4"
-            >
-              See all incidents in this workspace
-            </Link>
-          ) : null}
-        </>
+        incidents.length > 0 ? (
+          <ul className={rowsClass}>
+            {incidents.slice(0, SHOWN_INCIDENTS).map((incident) => (
+              <IncidentRow
+                key={incident.id}
+                incident={incident}
+                workspaceId={workspaceId}
+                named={false}
+              />
+            ))}
+          </ul>
+        ) : (
+          <p className="text-ink-soft">
+            {data?.page.hasMore
+              ? `None among this workspace’s latest ${data.incidents.length} incidents.`
+              : "None have been recorded for this endpoint."}
+          </p>
+        )
       ) : (
-        <p role={isError ? "alert" : undefined} className="mt-1 text-ink-soft">
+        <p role={isError ? "alert" : undefined} className="text-ink-soft">
           {isError ? describeError(error) : "Loading…"}
         </p>
       )}
-    </section>
+    </Section>
   );
 }

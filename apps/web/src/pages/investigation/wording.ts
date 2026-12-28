@@ -1,5 +1,6 @@
 import type { HealthCheck, Investigation } from "../../api/contracts";
 import { clock, duration } from "../../ui/time";
+import type { EvidenceRow } from "./model";
 
 // Every sentence here says what was seen or matched. None may say or imply
 // that a run, deployment or commit caused the failure.
@@ -268,4 +269,37 @@ export function describeGaps({
     undated > 0 &&
       `${undated.toLocaleString()} deployment ${undated === 1 ? "event has" : "events have"} no time or ID, so ${undated === 1 ? "it isn’t" : "they aren’t"} fully shown on the trail.`
   ].filter((line) => typeof line === "string");
+}
+
+/**
+ * What a piece of evidence would say for itself. Dry, but only ever what was
+ * recorded. Null is the health checks.
+ */
+export function statement(row: EvidenceRow | null, startedAt: string): string {
+  if (row === null) return "I only knock, and write down what answers.";
+
+  if (row.kind === "deployment") {
+    const failure = Date.parse(startedAt);
+    const live = row.statuses
+      .filter(({ state, occurredAt }) => state === "success" && occurredAt)
+      .map(({ occurredAt }) => Date.parse(occurredAt!));
+    if (live.length === 0) {
+      return "Nobody wrote down whether I succeeded. Awkward.";
+    }
+    const first = Math.min(...live);
+    return first <= failure
+      ? `I succeeded ${duration(failure - first)} before it failed. That’s timing, not a confession.`
+      : "It was already failing when I succeeded. I’d like that noted.";
+  }
+
+  const { run, end } = row;
+  if (run.deployments.some(({ basis }) => basis === "workflow_run_id")) {
+    return "Yes, that deployment came from me. GitHub has the receipt.";
+  }
+  if (run.deployments.length > 0) {
+    return "Same commit as that deployment. That’s all anyone can say.";
+  }
+  return end === null
+    ? "I’d tell you when I finished, but nobody wrote it down."
+    : "I was in the area. Nothing ties me to a deployment.";
 }

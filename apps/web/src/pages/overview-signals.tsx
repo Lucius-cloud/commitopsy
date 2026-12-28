@@ -71,8 +71,8 @@ export function Signals({
 }) {
   const [pointed, setPointed] = useState<number | null>(null);
   const columns = detailed
-    ? "md:grid-cols-[18rem_minmax(0,1fr)_11rem]"
-    : "md:grid-cols-[12rem_minmax(0,1fr)_11rem]";
+    ? "md:grid-cols-[15rem_minmax(0,1fr)_9rem] lg:grid-cols-[22rem_minmax(0,1fr)_10rem]"
+    : "md:grid-cols-[11rem_minmax(0,1fr)_10rem]";
   const { shown, results, window } = useSignals(
     workspaceId,
     endpoints,
@@ -98,20 +98,21 @@ export function Signals({
           const near = moment === null ? null : nearestCheck(checks, moment, window);
 
           return (
-            <li key={endpoint.id} className="border-t border-line">
+            <li key={endpoint.id} className="border-b border-line">
               <Link
                 to="/w/$workspaceId/endpoints/$endpointId"
                 params={{ workspaceId, endpointId: String(endpoint.id) }}
                 className={clsx(
-                  "grid items-center gap-x-6 gap-y-2 px-5 py-3 hover:bg-hover md:px-6",
+                  "-mx-4 grid items-center gap-x-8 gap-y-3 rounded-lg px-4 hover:bg-hover",
+                  detailed ? "py-6" : "py-4",
                   columns
                 )}
               >
                 <span className="min-w-0">
                   <span
                     className={clsx(
-                      "block font-medium",
-                      detailed ? "wrap-anywhere" : "truncate"
+                      "block font-semibold",
+                      detailed ? "text-xl wrap-anywhere" : "truncate text-lg"
                     )}
                   >
                     {endpoint.name}
@@ -124,7 +125,7 @@ export function Signals({
                 </span>
                 <span
                   aria-hidden
-                  className={clsx("relative block h-14", PLOT)}
+                  className={clsx("relative block", detailed ? "h-24" : "h-16", PLOT)}
                   onPointerMove={point}
                   onPointerLeave={() => setPointed(null)}
                 >
@@ -176,7 +177,7 @@ export function Signals({
       </ul>
       <div
         className={clsx(
-          "grid gap-x-6 border-t border-line px-5 py-3 text-sm text-ink-soft md:px-6",
+          "grid gap-x-8 pt-3 text-sm text-ink-soft",
           columns
         )}
       >
@@ -230,7 +231,7 @@ const Marks = memo(function Marks({
           return (
             <span
               key={id}
-              className="absolute inset-y-0 border-l-2 border-fail bg-fail/15"
+              className="absolute inset-y-0 border-l-[3px] border-fail bg-fail/20"
               style={{ left: `${from}%`, width: `${Math.max(to - from, 0)}%` }}
             />
           );
@@ -238,10 +239,10 @@ const Marks = memo(function Marks({
       <svg
         viewBox="0 0 100 100"
         preserveAspectRatio="none"
-        className="absolute inset-0 size-full stroke-line-strong"
+        className="absolute inset-0 size-full stroke-ink"
       >
         <path
-          strokeWidth="2.5"
+          strokeWidth="4"
           vectorEffect="non-scaling-stroke"
           d={healthy
             .map(({ checkedAt, latencyMs }) => {
@@ -259,7 +260,7 @@ const Marks = memo(function Marks({
             className="absolute bottom-0.5 -translate-x-1/2"
             style={{ left: `${place(Date.parse(checkedAt))}%` }}
           >
-            <Cross className="size-2.5" />
+            <Cross className="size-3" />
           </span>
         ))}
     </span>

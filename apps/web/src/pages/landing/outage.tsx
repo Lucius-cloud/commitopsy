@@ -2,8 +2,10 @@ import clsx from "clsx";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { useField } from "../../field/use-field";
+import { PinLabel } from "../../field/pin-label";
+import { landscapeSettings } from "../../field/view";
+import { Player } from "../../ui/player";
 import {
-  COLUMNS,
   columnAt,
   COMMIT,
   DEPLOYMENT,
@@ -46,36 +48,6 @@ const PINS = [
   { text: "4f2c9d1", part: 4, column: columnAt(COMMIT.at), row: COMMIT.row, height: 1.6 }
 ];
 
-const settings = async () => {
-  const { distanceFor, lookPast, SPACING } = await import("../../field/scene");
-  const xAt = (column: number) => (column - (COLUMNS - 1) / 2) * SPACING;
-
-  return {
-    columns: COLUMNS,
-    rows: ROWS,
-    view: (size: { width: number; height: number }, focus: number) => {
-      const aspect = size.width / size.height;
-      const wide = aspect > 1;
-      const distance = Math.max(distanceFor(wide ? 47 : 19, aspect), 44);
-      // A short screen looks across the field instead of down on it.
-      const elevation = wide
-        ? 0.42 + 0.2 * Math.min(Math.max((size.height - 540) / 260, 0), 1)
-        : 0.62;
-      // The field begins below the first text, however short the screen is.
-      const horizon = wide ? 0.41 : 0.5;
-      const lower = Math.max((wide ? 312 : 392) / size.height - horizon, 0);
-
-      return {
-        // Everything fits on a wide screen. A narrow one follows the moment.
-        x: xAt(columnAt(wide ? -3 : focus - 0.6)),
-        z: (wide ? -8.2 : -12) - lookPast(lower, distance, elevation),
-        distance,
-        elevation
-      };
-    }
-  };
-};
-
 /** The moment in the middle of a narrow screen. */
 const focusAt = (progress: number) =>
   progress > LAST - 1
@@ -87,7 +59,14 @@ const focusAt = (progress: number) =>
 export function Outage({ children }: { children: ReactNode }) {
   const section = useRef<HTMLElement>(null);
   const [progress, setProgress] = useState(0);
-  const { canvas, scene, ready } = useField(settings);
+  const { canvas, scene, ready } = useField(() =>
+    landscapeSettings({
+      rows: ROWS,
+      middle: columnAt(-3),
+      // The first text, which is the longest.
+      above: (wide) => (wide ? 352 : 432)
+    })
+  );
   const labels = useRef<Array<HTMLSpanElement | null>>([]);
 
   const active = Math.round(progress);
@@ -114,7 +93,7 @@ export function Outage({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     scene?.setShape(landscape(progress));
-    scene?.setFocus(focusAt(progress));
+    scene?.setFocus(columnAt(focusAt(progress) - 0.6));
   }, [scene, progress]);
   useEffect(() => {
     scene?.setPins(
@@ -171,12 +150,12 @@ export function Outage({ children }: { children: ReactNode }) {
               aria-hidden
               className="pointer-events-none absolute top-0 left-0"
             >
-              <Label
-                failed={index === 0}
+              <PinLabel
+                tone={index === 0 ? "fail" : "trail"}
                 shown={ready && active >= at && (index > 0 || minute > -0.5)}
               >
                 {text}
-              </Label>
+              </PinLabel>
             </span>
           ))}
         </div>
@@ -200,8 +179,16 @@ export function Outage({ children }: { children: ReactNode }) {
             </div>
           ))}
           <Player
-            minute={minute}
-            untouched={progress < 0.1}
+            className="hidden tall:block"
+            label="Rewind the outage"
+            valueText={spoken(minute)}
+            bubble={progress < 0.1 ? "Drag to rewind" : counter(minute)}
+            axis={[-14, 8]}
+            range={[-13, 7]}
+            step={0.5}
+            precision={0.05}
+            value={minute}
+            marks={CHECKS}
             onSeek={(to) => go(progressAt(to))}
           />
         </div>
@@ -210,40 +197,10 @@ export function Outage({ children }: { children: ReactNode }) {
   );
 }
 
-function Label({
-  children,
-  shown,
-  failed
-}: {
-  children: ReactNode;
-  shown: boolean;
-  failed: boolean;
-}) {
-  return (
-    <span
-      className={clsx(
-        "absolute bottom-0 left-0 flex -translate-x-1/2 flex-col items-center",
-        "transition-opacity duration-300 ease-out",
-        shown ? "opacity-100" : "opacity-0"
-      )}
-    >
-      <span
-        className={clsx(
-          "rounded-md px-2 py-1 text-sm font-medium whitespace-nowrap text-surface",
-          failed ? "bg-fail" : "bg-trail"
-        )}
-      >
-        {children}
-      </span>
-      <span className={clsx("h-6 w-px", failed ? "bg-fail" : "bg-trail")} />
-    </span>
-  );
-}
-
-const FROM = -14;
-const TO = 8;
-const share = (minute: number) => ((minute - FROM) / (TO - FROM)) * 100;
-const CHECKS = Array.from({ length: TO - FROM + 1 }, (_, index) => FROM + index);
+const CHECKS = Array.from({ length: 23 }, (_, index) => ({
+  at: index - 14,
+  failed: index >= 14
+}));
 
 const spoken = (minute: number) => {
   const rounded = Math.round(minute * 2) / 2;
@@ -256,77 +213,3 @@ const counter = (minute: number) => {
   const sign = seconds === 0 ? "" : minute < 0 ? "−" : "+";
   return `${sign}${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 };
-
-/** The health checks as a player that can be dragged. */
-function Player({
-  minute,
-  untouched,
-  onSeek
-}: {
-  minute: number;
-  untouched: boolean;
-  onSeek: (minute: number) => void;
-}) {
-  return (
-    <div className="pointer-events-auto absolute inset-x-4 bottom-4 hidden md:inset-x-8 md:bottom-6 tall:block">
-      <div className="relative h-14 rounded-xl border border-line bg-raised">
-        <div className="absolute inset-x-5 inset-y-0">
-          <svg aria-hidden className="absolute inset-0 size-full overflow-visible">
-            {CHECKS.map((at) => (
-              <svg key={at} x={`${share(at)}%`} y="50%" overflow="visible">
-                <path
-                  d={at < 0 ? "M0-6V6" : "M-3.5-3.5 3.5 3.5M3.5-3.5-3.5 3.5"}
-                  className={clsx(
-                    "transition-opacity duration-150",
-                    at < 0 ? "stroke-ink-soft" : "stroke-fail",
-                    at > minute + 0.02 && "opacity-35"
-                  )}
-                  strokeWidth={at < 0 ? 1.5 : 2}
-                />
-              </svg>
-            ))}
-          </svg>
-          <input
-            type="range"
-            aria-label="Rewind the outage"
-            aria-valuetext={spoken(minute)}
-            min={-13}
-            max={7}
-            step={0.05}
-            value={minute}
-            onChange={({ target }) => onSeek(Number(target.value))}
-            onKeyDown={(event) => {
-              const by = {
-                ArrowLeft: -0.5,
-                ArrowDown: -0.5,
-                ArrowRight: 0.5,
-                ArrowUp: 0.5
-              }[event.key];
-              if (by === undefined) return;
-              event.preventDefault();
-              onSeek(Math.min(Math.max(minute + by, -13), 7));
-            }}
-            className="player absolute inset-y-0"
-            style={{ left: `${share(-13)}%`, width: `${share(7) - share(-13)}%` }}
-          />
-          <span
-            aria-hidden
-            className="pointer-events-none absolute -inset-y-px left-0 w-full"
-            style={{ transform: `translateX(${share(minute)}%)` }}
-          >
-            <span className="absolute inset-y-0 left-0 w-0.5 -translate-x-1/2 bg-ink" />
-            <span
-              className={clsx(
-                "absolute bottom-full left-0 mb-2 rounded-md bg-ink px-2 py-1 text-sm font-medium whitespace-nowrap text-surface",
-                // Stays on screen next to the edge of a phone.
-                untouched ? "-translate-x-3/4" : "-translate-x-1/2"
-              )}
-            >
-              {untouched ? "Drag to rewind" : counter(minute)}
-            </span>
-          </span>
-        </div>
-      </div>
-    </div>
-  );
-}

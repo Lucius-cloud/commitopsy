@@ -156,11 +156,11 @@ export function Example() {
         id="example-title"
         className="max-w-2xl text-display font-semibold"
       >
-        Fifteen minutes, one timeline
+        The case file
       </h2>
       <p className="mt-4 max-w-xl text-lg text-pretty text-ink-soft">
-        This is the investigation you get, shown with an example incident.
-        Select a line to see its evidence.
+        The same made-up outage, on the page you get for a real one. Select a
+        line to see its evidence.
       </p>
 
       <div className="mt-12 overflow-hidden rounded-xl border border-line bg-raised [--trail-ground:var(--raised)]">

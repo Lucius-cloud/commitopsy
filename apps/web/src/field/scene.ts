@@ -17,18 +17,13 @@ export interface FieldView {
   x: number;
   z: number;
   distance: number;
-  /** Radians above the ground, and around it. */
+  /** Radians above the ground. */
   elevation: number;
-  turn?: number;
 }
 
 export interface FieldOptions {
   columns: number;
   rows: number;
-  /** Between rows. Columns are always SPACING apart. */
-  rowSpacing?: number;
-  /** Posts come out of the page instead of filling the picture. */
-  onPage?: boolean;
   /** The size is in CSS pixels. */
   view: (
     size: { width: number; height: number },
@@ -51,19 +46,26 @@ export interface FieldScene {
   setPins(pins: Pin[]): void;
   /** From -1 to 1 across the canvas, or null when the pointer is elsewhere. */
   setPointer(point: { x: number; y: number } | null): void;
+  /** Sends a wave through the ground from a point like the pointer's. */
+  strike(point: { x: number; y: number }): void;
   setVisible(visible: boolean): void;
   dispose(): void;
 }
 
 export const SPACING = 0.5;
-const WIDTH = 0.485;
+const WIDTH = SPACING;
 const BEVEL = 0.035;
 const LENGTH = 6;
 const VIEW_ANGLE = 28;
 /** Seconds for the field to come up, from one side to the other. */
 const ARRIVAL = 0.9;
+/** How near to an edge a label may come, in pixels. */
+const EDGE = 8;
+/** How fast a wave runs through the ground, and for how long. */
+const WAVE_SPEED = 17;
+const WAVE_LASTS = 1.3;
 
-const { damp, degToRad, lerp } = THREE.MathUtils;
+const { clamp, damp, degToRad, lerp } = THREE.MathUtils;
 
 /**
  * One post, with the middle of its top at the origin. There are thousands, so
@@ -118,12 +120,11 @@ export function createField(
   options: FieldOptions,
   { still, onReady }: { still: boolean; onReady: () => void }
 ): FieldScene {
-  const { columns, rows, onPage = false } = options;
-  const rowSpacing = options.rowSpacing ?? SPACING;
+  const { columns, rows } = options;
   const count = columns * rows;
   const place = {
     x: (column: number) => (column - (columns - 1) / 2) * SPACING,
-    z: (row: number) => (row - (rows - 1) / 2) * rowSpacing
+    z: (row: number) => (row - (rows - 1) / 2) * SPACING
   };
 
   const renderer = new THREE.WebGLRenderer({
@@ -142,12 +143,10 @@ export function createField(
   scene.add(sky);
 
   const wide = (columns * SPACING) / 2 + 1;
-  const deep = (rows * rowSpacing) / 2 + 1;
+  const deep = (rows * SPACING) / 2 + 1;
   const key = new THREE.DirectionalLight(0xffffff, 1);
-  // Across the field the light is low and shows the relief. On a page it comes
-  // from the front, so the shadows stay short.
-  if (onPage) key.position.set(-9, 22, 12);
-  else key.position.set(-20, 18, -10);
+  // The light is low, which shows the relief.
+  key.position.set(-20, 18, -10);
   key.castShadow = true;
   key.shadow.mapSize.set(1536, 1024);
   key.shadow.radius = 4;
@@ -188,24 +187,17 @@ export function createField(
   const paint = posts.instanceColor!.array as Float32Array;
   scene.add(posts);
 
-  // On a page, the ground has the colour of the page and hides what is below.
-  const groundShape = new THREE.PlaneGeometry(80, 80).rotateX(-Math.PI / 2);
-  const groundColor = new THREE.MeshBasicMaterial({ toneMapped: false });
-  const groundShade = new THREE.ShadowMaterial();
-  if (onPage) {
-    const ground = new THREE.Mesh(groundShape, groundColor);
-    const shade = new THREE.Mesh(groundShape, groundShade);
-    shade.position.y = 0.002;
-    shade.receiveShadow = true;
-    scene.add(ground, shade);
-  } else {
-    // Closes the gaps between the posts, which would let the page through.
-    const floor = new THREE.Mesh(groundShape, groundColor);
-    floor.scale.set((wide * 2 - 3) / 80, 1, (deep * 2 - 3) / 80);
-    floor.position.y = -3.7;
-    scene.add(floor);
-    scene.fog = new THREE.Fog(0xffffff, 1, 2);
-  }
+  // Closes the gaps between the posts, which would let the page through.
+  const floorShape = new THREE.PlaneGeometry(
+    wide * 2 - 3,
+    deep * 2 - 3
+  ).rotateX(-Math.PI / 2);
+  const floorColor = new THREE.MeshBasicMaterial({ toneMapped: false });
+  const floor = new THREE.Mesh(floorShape, floorColor);
+  floor.position.y = -3.7;
+  scene.add(floor);
+  const fog = new THREE.Fog(0xffffff, 1, 2);
+  scene.fog = fog;
 
   // ---------------------------------------------------------------------------
   // Colours
@@ -213,6 +205,8 @@ export function createField(
 
   const colors = {
     post: new THREE.Color(),
+    /** Neutral posts turn towards this as they rise, like hills on a map. */
+    high: new THREE.Color(),
     trail: new THREE.Color(),
     fail: new THREE.Color()
   };
@@ -223,18 +217,17 @@ export function createField(
     const token = (name: string) => style.getPropertyValue(`--${name}`).trim();
     const night = style.colorScheme.includes("dark");
 
-    colors.post.set(night ? (onPage ? "#4a535d" : "#33383e") : "#e6eaee");
+    colors.post.set(night ? "#33383e" : "#e6eaee");
+    colors.high.set(night ? "#a9b5c2" : "#a3afbb");
     // On a dark page the text colours would look washed out on a solid shape.
     colors.trail.set(night ? "#2b6bf0" : token("trail"));
     colors.fail.set(night ? "#e03a20" : token("fail"));
-    if (onPage) groundColor.color.set(token("surface"));
-    else groundColor.color.copy(colors.post).multiplyScalar(0.25);
-    if (scene.fog) scene.fog.color.set(token("surface"));
+    floorColor.color.copy(colors.post).multiplyScalar(0.25);
+    fog.color.set(token("surface"));
     sky.groundColor.set(night ? "#4a525c" : "#bcc5ce");
     sky.intensity = night ? 2.3 : 2.05;
     key.intensity = night ? 3.2 : 2.2;
     repaint = true;
-    groundShade.opacity = night ? 0.45 : 0.14;
   };
 
   // ---------------------------------------------------------------------------
@@ -253,6 +246,7 @@ export function createField(
   let pins: Pin[] = [];
   let pointer: { x: number; y: number } | null = null;
   const lift = { x: 0, z: 0, amount: 0 };
+  let waves: Array<{ x: number; z: number; age: number }> = [];
 
   let visible = true;
   let running = false;
@@ -265,21 +259,19 @@ export function createField(
   const color = new THREE.Color();
 
   const lookAround = () => {
-    const { x, z, distance, elevation, turn = 0 } = options.view(
+    const { x, z, distance, elevation } = options.view(
       { width: canvas.clientWidth, height: canvas.clientHeight },
       focus ?? focusTo
     );
     camera.position.set(
-      x + Math.sin(turn) * Math.cos(elevation) * distance,
+      x,
       Math.sin(elevation) * distance,
-      z + Math.cos(turn) * Math.cos(elevation) * distance
+      z + Math.cos(elevation) * distance
     );
     camera.lookAt(x, 0, z);
     camera.updateMatrixWorld();
-    if (scene.fog instanceof THREE.Fog) {
-      scene.fog.near = distance * 0.92;
-      scene.fog.far = distance * 1.2;
-    }
+    fog.near = distance * 0.92;
+    fog.far = distance * 1.2;
   };
 
   /** Moves everything along. Returns whether it has arrived. */
@@ -304,6 +296,10 @@ export function createField(
     lift.amount = damp(lift.amount, raised, 7, delta);
     left = Math.max(left, Math.abs(raised - lift.amount) / 4);
 
+    for (const wave of waves) wave.age += delta;
+    waves = waves.filter(({ age: since }) => since < WAVE_LASTS);
+    if (waves.length > 0) left = 1;
+
     const step = 1 - Math.exp(-7.5 * delta);
     for (let index = 0; index < count; index += 1) {
       const column = index % columns;
@@ -321,8 +317,21 @@ export function createField(
         if (away < 14) to += 0.75 * lift.amount * Math.exp(-away / 2.6);
       }
 
+      for (const wave of waves) {
+        const away = Math.hypot(
+          place.x(column) - wave.x,
+          place.z(row) - wave.z
+        );
+        const front = (away - wave.age * WAVE_SPEED) / 1.5;
+        if (Math.abs(front) < 2.5) {
+          to +=
+            3.4 * (1 - wave.age / WAVE_LASTS) * Math.exp(-front * front);
+        }
+      }
+
       const from = height[index]!;
-      if (from !== to) {
+      const moves = from !== to;
+      if (moves) {
         const rest = still || Math.abs(to - from) < 0.002;
         const next = rest ? to : lerp(from, to, step);
         height[index] = next;
@@ -332,16 +341,15 @@ export function createField(
 
       const toneFrom = tone[index]!;
       const toneTo = shape.tones[index]!;
-      if (toneFrom !== toneTo || repaint) {
+      if (toneFrom !== toneTo || moves || repaint) {
         const rest = still || Math.abs(toneTo - toneFrom) < 0.01;
         const shown = rest ? toneTo : lerp(toneFrom, toneTo, step);
         tone[index] = shown;
         left = Math.max(left, Math.abs(toneTo - shown) / 4);
-        color.lerpColors(
-          colors.post,
-          shown < 0 ? colors.fail : colors.trail,
-          Math.abs(shown)
-        );
+        color
+          .copy(colors.post)
+          .lerp(colors.high, clamp((height[index]! - 0.9) / 2.2, 0, 1))
+          .lerp(shown < 0 ? colors.fail : colors.trail, Math.abs(shown));
         color.toArray(paint, slot(index) * 3);
       }
     }
@@ -366,9 +374,13 @@ export function createField(
       point.set(place.x(column), above, place.z(row)).project(camera);
       const x = ((point.x + 1) / 2) * canvas.clientWidth;
       const y = ((1 - point.y) / 2) * canvas.clientHeight;
-      // Half a label at the edge only looks broken.
       element.style.visibility =
-        x < 40 || x > canvas.clientWidth - 40 ? "hidden" : "visible";
+        x < EDGE || x > canvas.clientWidth - EDGE ? "hidden" : "visible";
+      // Near an edge the label moves in, and its stem stays in place.
+      const half = (element.firstElementChild?.clientWidth ?? 0) / 2 + EDGE;
+      const nudge =
+        Math.max(0, half - x) - Math.max(0, x + half - canvas.clientWidth);
+      element.style.setProperty("--nudge", `${nudge.toFixed(1)}px`);
       element.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
     }
     if (!ready) {
@@ -468,6 +480,13 @@ export function createField(
       pointer = next;
       wake();
     },
+    strike: ({ x, y }) => {
+      if (still) return;
+      ray.setFromCamera(new THREE.Vector2(x, y), camera);
+      if (!ray.ray.intersectPlane(ground, point)) return;
+      waves = [...waves.slice(-2), { x: point.x, z: point.z, age: 0 }];
+      wake();
+    },
     setVisible: (next) => {
       visible = next;
       if (visible) wake();
@@ -485,9 +504,8 @@ export function createField(
       posts.dispose();
       geometry.dispose();
       material.dispose();
-      groundShape.dispose();
-      groundColor.dispose();
-      groundShade.dispose();
+      floorShape.dispose();
+      floorColor.dispose();
       key.dispose();
       sky.dispose();
       renderer.dispose();

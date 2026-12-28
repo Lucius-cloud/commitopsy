@@ -457,3 +457,65 @@ test("the overview draws its health checks, then rests", async ({ page }) => {
   await expectRest(page);
   expect(errors).toEqual([]);
 });
+
+test("an incident can be rewound by keyboard", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", ({ message }) => errors.push(message));
+  await stub(
+    page,
+    replies({ [INVESTIGATION]: [200, { investigation: investigation() }] })
+  );
+  await page.goto(investigationPath);
+
+  const player = page.getByRole("slider", { name: "Rewind this incident" });
+  const failure = page.getByText("First failure", { exact: true });
+  await expect(page.locator("canvas")).toHaveCSS("opacity", "1", {
+    timeout: 20_000
+  });
+  await expect(failure).toHaveCount(1);
+
+  // The incident isn't on show before it began.
+  await player.focus();
+  await page.keyboard.press("Home");
+  await expect(failure).toHaveCount(0);
+  await page.keyboard.press("End");
+  await expect(failure).toHaveCount(1);
+  expect(errors).toEqual([]);
+});
+
+test("a suspect can be questioned and accused on a phone", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 700 });
+  await stub(page, signedOut);
+  await page.goto("/");
+
+  await page.getByRole("button", { name: "Question Deployment" }).click();
+  const accuse = page.getByRole("button", { name: "Accuse Deployment" });
+  // The answer is below the suspects, so the page moves to it.
+  await expect(accuse).toBeInViewport({ ratio: 1 });
+  await accuse.click();
+  await expect(page.locator("#statement")).toContainText("Not established");
+  const { violations } = await new AxeBuilder({ page })
+    .include("#suspects")
+    .analyze();
+  expect(violations.map(({ id, nodes }) => [id, nodes[0]?.html])).toEqual([]);
+});
+
+test("a click on the ground makes a wave that ends", async ({ page }) => {
+  await countFrames(page);
+  await stub(page, signedOut);
+  await page.goto("/");
+  await expect(page.locator("canvas")).toHaveCSS("opacity", "1", {
+    timeout: 20_000
+  });
+  await expectRest(page);
+  const before = await page.evaluate(() =>
+    Number(document.documentElement.dataset.frames)
+  );
+
+  await page.mouse.click(400, 560);
+  await page.waitForTimeout(500);
+  expect(
+    await page.evaluate(() => Number(document.documentElement.dataset.frames))
+  ).toBeGreaterThan(before + 5);
+  await expectRest(page);
+});

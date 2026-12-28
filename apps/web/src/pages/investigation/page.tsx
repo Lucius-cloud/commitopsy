@@ -8,8 +8,9 @@ import { investigationQuery } from "../../api/queries";
 import { Button, controlClass, secondaryClass } from "../../ui/button";
 import { Fact, Facts } from "../../ui/facts";
 import { MessagePage } from "../../ui/message-page";
-import { PageTitle, PageTop, panelClass, panelInset } from "../../ui/page";
+import { PageTitle, panelClass, panelInset, Section } from "../../ui/page";
 import { dateTime, duration, timeZone } from "../../ui/time";
+import { Landscape } from "../landscape";
 import { EvidenceDetails } from "./details";
 import {
   associatedKeys,
@@ -17,6 +18,7 @@ import {
   limitRows,
   sourceAtFailure
 } from "./model";
+import { incidentPicture } from "./picture";
 import { HEALTH_KEY, Trail, TrailKey } from "./trail";
 import {
   describeExclusion,
@@ -59,7 +61,7 @@ export function InvestigationPage({
   if (!query.isError) {
     return (
       <p role="status" className="py-14 text-ink-soft">
-        Loading the evidence…
+        Dusting for fingerprints…
       </p>
     );
   }
@@ -140,6 +142,11 @@ function Report({
     ? rows
     : limitRows(rows, new Set([...associated, selected]), SHOWN_ROWS);
 
+  const { span, draw, marks } = useMemo(
+    () => incidentPicture(investigation, rows, associated, loadedAt),
+    [investigation, rows, associated, loadedAt]
+  );
+
   const failing = incident.status === "open";
   const lasted =
     (incident.recoveredAt ? Date.parse(incident.recoveredAt) : loadedAt) -
@@ -170,7 +177,11 @@ function Report({
   return (
     <article className="pb-8 md:pb-10">
       <title>{`${title} – Commitopsy`}</title>
-      <PageTop>
+      <Landscape
+        span={span}
+        draw={draw}
+        player={{ label: "Rewind this incident", marks }}
+      >
         <Link
           to="/w/$workspaceId/incidents"
           params={{ workspaceId }}
@@ -194,25 +205,31 @@ function Report({
             </p>
           ) : null}
         </header>
-      </PageTop>
+      </Landscape>
 
-      <dl
-        className={`${panelClass} ${panelInset} grid gap-x-8 gap-y-6 py-6 sm:grid-cols-2 lg:grid-cols-4`}
-      >
+      <dl className="grid gap-x-10 gap-y-8 py-12 sm:grid-cols-2 md:py-16 lg:grid-cols-4">
         {findings.map(([name, finding]) => (
           <div key={name}>
             <dt className="text-sm text-ink-soft">{name}</dt>
             <dd>
-              <p className="text-lg font-semibold">{finding.strength}</p>
-              <p className="mt-1 text-ink-soft">{finding.text}</p>
+              <p
+                className={
+                  name === "Cause"
+                    ? "stamp mt-2 inline-block rounded-md border-[3px] border-fail px-3 py-1 text-xl font-semibold text-fail"
+                    : "mt-1 text-xl font-semibold"
+                }
+              >
+                {finding.strength}
+              </p>
+              <p className="mt-2 text-ink-soft">{finding.text}</p>
             </dd>
           </div>
         ))}
       </dl>
 
-      <div className={`${panelClass} mt-6`}>
+      <div className={panelClass}>
         <section aria-labelledby="trail-title" className={`${panelInset} py-6`}>
-          <h2 id="trail-title" className="text-lg font-semibold">
+          <h2 id="trail-title" className="text-xl font-semibold">
             The trail
           </h2>
           <p className="mt-1 mb-6 max-w-2xl text-ink-soft">
@@ -258,36 +275,36 @@ function Report({
         </section>
       </div>
 
-      <div className="mt-6 grid gap-6 lg:grid-cols-2">
-        <section
-          aria-labelledby="gaps-title"
-          className={`${panelClass} ${panelInset} py-6`}
-        >
-          <h2 id="gaps-title" className="text-lg font-semibold">
-            What isn’t used here
-          </h2>
+      <div className="mt-14">
+        <Section id="gaps-title" title="What isn’t used here">
           {left.length === 0 ? (
-            <p className="mt-2 text-ink-soft">
+            <p className="text-ink-soft">
               Nothing recorded for this period was left out.
             </p>
           ) : (
-            <ul className="mt-2 list-disc space-y-2 pl-5">
+            <ul className="max-w-3xl space-y-3">
               {left.map((line) => (
                 <li key={line}>{line}</li>
               ))}
             </ul>
           )}
-        </section>
+        </Section>
 
-        <section
-          aria-labelledby="source-title"
-          className={`${panelClass} ${panelInset} py-6`}
+        <Section
+          id="source-title"
+          title="Where changes were read from"
+          aside={
+            <Link
+              to="/w/$workspaceId/endpoints/$endpointId"
+              params={{ workspaceId, endpointId: String(endpoint.id) }}
+              className={`${controlClass} ${secondaryClass}`}
+            >
+              See this endpoint
+            </Link>
+          }
         >
-          <h2 id="source-title" className="text-lg font-semibold">
-            Where changes were read from
-          </h2>
           {source ? (
-            <Facts narrow>
+            <Facts>
               <Fact name="Repository">{source.repositoryFullName}</Fact>
               <Fact name="Environment">{source.environment}</Fact>
               <Fact name="Production workflow">
@@ -298,18 +315,11 @@ function Report({
               </Fact>
             </Facts>
           ) : (
-            <p className="mt-2 text-ink-soft">
+            <p className="text-ink-soft">
               This endpoint had no deployment source when the failure began.
             </p>
           )}
-          <Link
-            to="/w/$workspaceId/endpoints/$endpointId"
-            params={{ workspaceId, endpointId: String(endpoint.id) }}
-            className="mt-4 inline-block rounded py-2 underline underline-offset-4"
-          >
-            See this endpoint
-          </Link>
-        </section>
+        </Section>
       </div>
     </article>
   );

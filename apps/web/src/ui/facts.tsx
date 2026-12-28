@@ -11,7 +11,7 @@ export const Facts = ({
 }) => (
   <dl
     className={clsx(
-      "mt-4 grid gap-x-8 gap-y-4 sm:grid-cols-2",
+      "grid gap-x-8 gap-y-6 sm:grid-cols-2",
       !narrow && "lg:grid-cols-4"
     )}
   >
@@ -28,6 +28,6 @@ export const Fact = ({
 }) => (
   <div className="min-w-0">
     <dt className="text-sm text-ink-soft">{name}</dt>
-    <dd className="wrap-anywhere">{children}</dd>
+    <dd className="mt-1 text-lg font-medium wrap-anywhere">{children}</dd>
   </div>
 );

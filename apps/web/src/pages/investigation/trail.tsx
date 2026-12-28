@@ -211,7 +211,7 @@ function RowButton({
   );
 }
 
-function rowLabel(row: EvidenceRow): string {
+export function rowLabel(row: EvidenceRow): string {
   if (row.kind === "run") return row.run.workflowName ?? "Workflow run";
   return row.environment ? `Deployment to ${row.environment}` : "Deployment";
 }

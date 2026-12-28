@@ -6,6 +6,8 @@ import { Button } from "../../ui/button";
 import { GitHubMark } from "../../ui/github-mark";
 import { Logo } from "../../ui/logo";
 import { Example } from "./example";
+import { Excuses } from "./excuses";
+import { Lineup } from "./lineup";
 import { Outage } from "./outage";
 
 export function LandingPage() {
@@ -20,6 +22,7 @@ export function LandingPage() {
       </header>
       <main>
         <Outage>
+          <Excuses />
           <h1 className="text-hero font-semibold">Rewind the outage.</h1>
           <p className="mt-5 max-w-xl text-lg text-pretty text-ink-soft">
             Commitopsy plays back the fifteen minutes before your service
@@ -28,13 +31,14 @@ export function LandingPage() {
           <div className="mt-7 flex flex-wrap items-center gap-x-6 gap-y-3">
             <SignIn label="Sign in with GitHub" primary />
             <a
-              href="#example"
+              href="#suspects"
               className="rounded py-2 font-medium underline decoration-line-strong underline-offset-4 hover:decoration-ink"
             >
-              See an example
+              Question the suspects
             </a>
           </div>
         </Outage>
+        <Lineup />
         <Example />
         <Setup />
         <section className="border-t border-line">

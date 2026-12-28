@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, Outlet, useNavigate } from "@tanstack/react-router";
-import { ChevronsUpDown, CircleUserRound } from "lucide-react";
+import { ChevronsUpDown } from "lucide-react";
 import { toast } from "sonner";
 
 import type { Me, Workspace } from "../api/contracts";
@@ -20,9 +20,10 @@ import {
 import { setTheme, useTheme, type ThemeChoice } from "../ui/theme";
 
 const navLinkClass =
-  "-mb-px flex min-h-11 lg:min-h-16 items-center rounded-t border-b-2 border-transparent " +
-  "text-ink-soft hover:text-ink aria-[current=page]:border-ink " +
-  "aria-[current=page]:font-medium aria-[current=page]:text-ink";
+  "flex min-h-11 items-center rounded-lg px-1.5 text-sm font-medium text-ink-soft " +
+  "min-[375px]:px-2.5 min-[375px]:text-base " +
+  "transition-colors duration-150 hover:text-ink sm:px-4 lg:min-h-10 " +
+  "aria-[current=page]:bg-ink aria-[current=page]:text-surface";
 
 export function Shell({
   me,
@@ -42,22 +43,22 @@ export function Shell({
         Skip to content
       </a>
       <header
-        className="border-b border-line bg-surface text-ink lg:sticky lg:top-0 lg:z-20"
+        className="bg-surface text-ink lg:sticky lg:top-0 lg:z-20"
       >
-        <div className="mx-auto flex min-h-16 max-w-6xl flex-wrap items-center gap-x-2 px-4 md:px-8">
+        <div className="mx-auto flex min-h-16 max-w-7xl flex-wrap items-center gap-x-2 px-4 md:px-8">
           <Link to="/" className="mr-2 rounded py-2">
             <Logo />
           </Link>
           <div className="order-last w-full min-w-0 pb-2 lg:order-none lg:w-auto lg:max-w-64 lg:pb-0">
             <WorkspaceMenu workspaces={workspaces} current={current} />
           </div>
-          <div className="ml-auto lg:order-last">
+          <div className="ml-auto lg:order-last lg:ml-4">
             <AccountMenu me={me} />
           </div>
         {current ? (
           <nav
             aria-label="Workspace"
-            className="order-last flex w-full justify-between sm:justify-start sm:gap-x-6 lg:order-none lg:ml-6 lg:w-auto"
+            className="order-last flex w-full justify-between pb-2 sm:justify-start sm:gap-x-1 lg:order-none lg:ml-auto lg:w-auto lg:pb-0"
           >
             <Link
               to="/w/$workspaceId"
@@ -97,7 +98,7 @@ export function Shell({
         tabIndex={-1}
         className="@container outline-none"
       >
-        <div className="mx-auto max-w-6xl px-4 md:px-8">
+        <div className="mx-auto max-w-7xl px-4 md:px-8">
           <Outlet />
         </div>
       </main>
@@ -173,7 +174,12 @@ function AccountMenu({ me }: { me: Me }) {
   return (
     <MenuRoot>
       <MenuTrigger>
-        <CircleUserRound aria-hidden size={20} />
+        <span
+          aria-hidden
+          className="grid size-7 place-items-center rounded-full bg-hover text-sm font-semibold text-ink"
+        >
+          {[...me.name.trim()][0]?.toUpperCase() ?? "?"}
+        </span>
         <span className="sr-only">Account and theme</span>
         <span className="hidden max-w-48 truncate md:block">{me.name}</span>
       </MenuTrigger>

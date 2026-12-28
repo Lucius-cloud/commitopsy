@@ -65,3 +65,22 @@ it("starts GitHub sign-in and explains a failure", async () => {
     { provider: "github", callbackURL: "/", errorCallbackURL: "/sign-in" }
   ]);
 });
+
+it("lets every suspect be accused and never convicts one", async () => {
+  const user = userEvent.setup();
+  open(signedOut);
+
+  const suspects = await screen.findAllByRole("button", { name: /^Question / });
+  expect(suspects).toHaveLength(5);
+
+  for (const suspect of suspects) {
+    await user.click(suspect);
+    expect(suspect).toHaveAttribute("aria-pressed", "true");
+    const statement = screen.getByRole("status");
+    expect(statement).toHaveTextContent("On record:");
+    expect(statement).not.toHaveTextContent("Not established");
+
+    await user.click(screen.getByRole("button", { name: /^Accuse / }));
+    expect(statement).toHaveTextContent("Not established");
+  }
+});

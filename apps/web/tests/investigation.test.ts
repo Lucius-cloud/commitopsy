@@ -12,6 +12,7 @@ import {
 import {
   describeExclusion,
   describeGaps,
+  statement,
   timingFinding,
   workflowFinding
 } from "../src/pages/investigation/wording";
@@ -222,4 +223,34 @@ it.each([
   [86_400_000 + 5_000, "1 day"]
 ])("writes %d ms as %s", (milliseconds, text) => {
   expect(duration(milliseconds)).toBe(text);
+});
+
+describe("statements", () => {
+  const says = (runs: unknown[], over = {}) =>
+    buildRows(withRuns(runs, over)).map((row) => statement(row, at(0)));
+
+  it("says how strongly a run is linked", () => {
+    expect(says([run()])[0]).toContain("GitHub has the receipt");
+    expect(
+      says([run({ deployments: [linkedDeployment({ basis: "same_commit" })] })])[0]
+    ).toContain("Same commit");
+    expect(says([run({ deployments: [] })])[0]).toContain(
+      "Nothing ties me to a deployment"
+    );
+  });
+
+  it("puts a deployment before or after the failure, or neither", () => {
+    const status = (over: object) =>
+      says([], { deploymentStatuses: [deploymentStatus(over)] })[0];
+
+    expect(status({ occurredAt: at(-3.5) })).toBe(
+      "I succeeded 3 min 30 sec before it failed. That’s timing, not a confession."
+    );
+    expect(status({ occurredAt: at(2) })).toContain("already failing");
+    expect(status({ state: "in_progress" })).toContain("Nobody wrote down");
+  });
+
+  it("lets the health checks speak too", () => {
+    expect(statement(null, at(0))).toContain("write down what answers");
+  });
 });

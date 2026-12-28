@@ -4,7 +4,6 @@ import type {
   HealthCheck,
   IncidentPage
 } from "../api/contracts";
-import type { FieldShape } from "../field/scene";
 
 export interface Lane {
   /** gap: this kind of evidence is not being recorded. */
@@ -117,19 +116,37 @@ export function describeIncidents({ incidents, page }: IncidentPage): Lane {
   };
 }
 
-/** One dry line under the headline. Says only what the records support. */
-export function remark(
+/** Dry lines under the headline. They say only what the records support. */
+export function remarks(
   endpoints: Endpoint[] | undefined,
   incidents: Lane | undefined
-): string | null {
-  if (!endpoints || !incidents) return null;
-  if (incidents.state === "failing")
-    return "Start with what arrived last. Then try to prove yourself wrong.";
-  if (endpoints.length === 0)
-    return "Nothing to watch yet. I’m good, not psychic.";
-  if (!endpoints.some(({ enabled }) => enabled))
-    return "Every check is paused. Bold strategy.";
-  return "No open incidents. I’ll stay suspicious.";
+): string[] {
+  if (!endpoints || !incidents) return [];
+  if (incidents.state === "failing") {
+    return [
+      "Start with what arrived last. Then try to prove yourself wrong.",
+      "Everyone will say it wasn’t them. Check the times.",
+      "Coincidence is a theory. So is DNS."
+    ];
+  }
+  if (endpoints.length === 0) {
+    return [
+      "Nothing to watch yet. I’m good, not psychic.",
+      "Give me an address. I’ll do the staring.",
+      "Right now I’m a detective without a city."
+    ];
+  }
+  if (!endpoints.some(({ enabled }) => enabled)) {
+    return [
+      "Every check is paused. Bold strategy.",
+      "Eyes closed. What could go wrong?"
+    ];
+  }
+  return [
+    "No open incidents. I’ll stay suspicious.",
+    "Quiet. Too quiet. Kidding, quiet is good.",
+    "Nothing open. Go on, deploy on a Friday."
+  ];
 }
 
 export function headline(
@@ -186,39 +203,4 @@ export function nearestCheck(
     first
   );
   return distance(nearest) < (end - start) / 20 ? nearest : null;
-}
-
-/**
- * A row of posts for each endpoint, with time across. Taller ones took longer
- * to answer, and a red one failed.
- */
-export function healthShape(
-  endpoints: HealthCheck[][],
-  { start, end }: SignalWindow,
-  columns: number,
-  rows: number
-): FieldShape {
-  // Below the ground, where nothing was checked.
-  const heights = new Float32Array(columns * rows).fill(-0.4);
-  const tones = new Float32Array(columns * rows);
-  const slowest = Math.max(
-    1,
-    ...endpoints.flat().map(({ latencyMs }) => latencyMs)
-  );
-
-  endpoints.slice(0, rows).forEach((checks, row) => {
-    for (const { checkedAt, latencyMs, outcome } of checks) {
-      const share = (Date.parse(checkedAt) - start) / (end - start);
-      if (!(share >= 0 && share <= 1)) continue;
-
-      const index =
-        row * columns + Math.min(Math.floor(share * columns), columns - 1);
-      if (outcome !== "healthy") tones[index] = -1;
-      heights[index] = tones[index]
-        ? 0.14
-        : Math.max(heights[index]!, 0.2 + 1.7 * (latencyMs / slowest));
-    }
-  });
-
-  return { heights, tones };
 }

@@ -11,11 +11,12 @@ import {
   investigationQuery,
   recentIncidentsQuery
 } from "../api/queries";
-import { Button, controlClass, primaryClass } from "../ui/button";
-import { PageTop, panelClass, rowsClass } from "../ui/page";
+import { Button, controlClass, primaryClass, secondaryClass } from "../ui/button";
+import { panelClass, rowsClass, Section } from "../ui/page";
+import { Quips } from "../ui/quips";
 import { dateTime, duration } from "../ui/time";
+import { Words } from "../ui/words";
 import { ConnectButton } from "./github/connect-button";
-import { HealthField } from "./health-field";
 import { IncidentRow } from "./incidents";
 import { associatedKeys, buildRows, limitRows } from "./investigation/model";
 import { Trail, TrailKey } from "./investigation/trail";
@@ -24,10 +25,11 @@ import {
   describeHealth,
   describeIncidents,
   headline,
-  remark,
+  remarks,
   type Lane
 } from "./overview-model";
 import { Signals } from "./overview-signals";
+import { WorkspaceLandscape } from "./workspace-landscape";
 
 type Incident = IncidentPage["incidents"][number];
 
@@ -42,7 +44,8 @@ export function OverviewPage({ workspace }: { workspace: Workspace }) {
   const changes = github.isSuccess ? describeChanges(github.data) : undefined;
   const health = endpoints.data && describeHealth(endpoints.data);
   const incident = incidents.data && describeIncidents(incidents.data);
-  const said = remark(endpoints.data, incident);
+  const said = remarks(endpoints.data, incident);
+  const title = headline(changes, health, incident);
   const all = incidents.data?.incidents ?? [];
   const [latest, ...others] = all.filter(({ status }) => status === "open");
   const past = all.filter(({ status }) => status === "resolved").slice(0, 5);
@@ -50,27 +53,18 @@ export function OverviewPage({ workspace }: { workspace: Workspace }) {
   return (
     <div className="pb-10 md:pb-16">
       <title>{`${workspace.name} – Commitopsy`}</title>
-      <PageTop
-        drawing={
-          // The space is held while loading so nothing moves.
-          <div className="h-72">
-            {endpoints.data?.length && incidents.data ? (
-              <HealthField
-                workspaceId={workspace.id}
-                endpoints={endpoints.data}
-                incidents={all}
-              />
-            ) : null}
-          </div>
-        }
+      <WorkspaceLandscape
+        workspaceId={workspace.id}
+        endpoints={endpoints.data}
+        incidents={incidents.data?.incidents}
       >
-        <h1 className="max-w-2xl text-display font-semibold">
-          {headline(changes, health, incident)}
+        <h1 className="max-w-3xl text-display font-semibold">
+          <Words key={title}>{title}</Words>
         </h1>
         {/* The space is held while loading so nothing below it moves. */}
-        <p className="mt-3 min-h-14 max-w-2xl text-lg text-ink-soft sm:min-h-7">
-          {said}
-        </p>
+        <div className="mt-2 min-h-17 max-w-2xl text-lg text-ink-soft sm:min-h-10">
+          {said.length > 0 ? <Quips key={said[0]} lines={said} /> : null}
+        </div>
         {latest ? (
           <OpenIncident
             workspaceId={workspace.id}
@@ -81,46 +75,46 @@ export function OverviewPage({ workspace }: { workspace: Workspace }) {
             now={incidents.dataUpdatedAt}
           />
         ) : null}
-      </PageTop>
+      </WorkspaceLandscape>
 
-      {latest ? (
-        <LeadUp workspaceId={workspace.id} incidentId={String(latest.id)} />
-      ) : null}
-      {others.length > 0 ? (
-        <Panel title="Also failing">
-          <ul className="px-5 md:px-6 [&>li:last-child]:border-b-0">
-            {others.slice(0, 4).map((item) => (
-              <IncidentRow
-                key={item.id}
-                incident={item}
-                workspaceId={workspace.id}
-              />
-            ))}
-          </ul>
-          {others.length > 4 ? (
-            <p className="px-5 py-4 md:px-6">
-              <Link
-                to="/w/$workspaceId/incidents"
-                params={{ workspaceId: workspace.id }}
-                className={linkClass}
-              >
-                See all incidents
-              </Link>
-            </p>
-          ) : null}
-        </Panel>
-      ) : null}
+      <div className="mt-10 md:mt-14">
+        {latest ? (
+          <LeadUp workspaceId={workspace.id} incidentId={String(latest.id)} />
+        ) : null}
+        {others.length > 0 ? (
+          <Part title="Also failing">
+            <ul className={rowsClass}>
+              {others.slice(0, 4).map((item) => (
+                <IncidentRow
+                  key={item.id}
+                  incident={item}
+                  workspaceId={workspace.id}
+                />
+              ))}
+            </ul>
+            {others.length > 4 ? (
+              <p className="pt-4">
+                <Link
+                  to="/w/$workspaceId/incidents"
+                  params={{ workspaceId: workspace.id }}
+                  className={linkClass}
+                >
+                  See all incidents
+                </Link>
+              </p>
+            ) : null}
+          </Part>
+        ) : null}
 
-      <Panel title="Health" lane={health} query={endpoints}>
-        {endpoints.data?.length ? (
-          <Signals
-            workspaceId={workspace.id}
-            endpoints={endpoints.data}
-            incidents={all}
-            limit={8}
-          />
-        ) : (
-          <p className="px-5 pb-6 md:px-6">
+        <Part title="Health" lane={health} query={endpoints}>
+          {endpoints.data?.length ? (
+            <Signals
+              workspaceId={workspace.id}
+              endpoints={endpoints.data}
+              incidents={all}
+              limit={8}
+            />
+          ) : (
             <Link
               to="/w/$workspaceId/endpoints"
               params={{ workspaceId: workspace.id }}
@@ -130,36 +124,12 @@ export function OverviewPage({ workspace }: { workspace: Workspace }) {
             >
               {canManage ? "Add an endpoint" : "See endpoints"}
             </Link>
-          </p>
-        )}
-      </Panel>
+          )}
+        </Part>
 
-      <div className="grid items-start gap-x-6 lg:grid-cols-[1fr_2fr]">
-        <Panel title="Changes" lane={changes} query={github}>
-          <div className="px-5 pb-6 md:px-6">
-            {github.data?.length === 0 ? (
-              canManage ? (
-                <ConnectButton workspaceId={workspace.id} />
-              ) : (
-                <p className="text-ink-soft">
-                  Ask a workspace owner or admin to connect GitHub.
-                </p>
-              )
-            ) : github.data ? (
-              <Link
-                to="/w/$workspaceId/github"
-                params={{ workspaceId: workspace.id }}
-                className={linkClass}
-              >
-                See GitHub
-              </Link>
-            ) : null}
-          </div>
-        </Panel>
-
-        <Panel title="Incidents" lane={incident} query={incidents}>
+        <Part title="Incidents" lane={incident} query={incidents}>
           {past.length > 0 ? (
-            <ul className={`${rowsClass} px-5 md:px-6`}>
+            <ul className={rowsClass}>
               {past.map((item) => (
                 <IncidentRow
                   key={item.id}
@@ -169,7 +139,27 @@ export function OverviewPage({ workspace }: { workspace: Workspace }) {
               ))}
             </ul>
           ) : null}
-        </Panel>
+        </Part>
+
+        <Part title="Changes" lane={changes} query={github}>
+          {github.data?.length === 0 ? (
+            canManage ? (
+              <ConnectButton workspaceId={workspace.id} />
+            ) : (
+              <p className="text-ink-soft">
+                Ask a workspace owner or admin to connect GitHub.
+              </p>
+            )
+          ) : github.data ? (
+            <Link
+              to="/w/$workspaceId/github"
+              params={{ workspaceId: workspace.id }}
+              className={`${controlClass} ${secondaryClass}`}
+            >
+              See GitHub
+            </Link>
+          ) : null}
+        </Part>
       </div>
     </div>
   );
@@ -190,7 +180,7 @@ function OpenIncident({
   return (
     <section
       aria-labelledby="open-incident"
-      className="mt-6 flex flex-wrap items-end justify-between gap-6"
+      className="mt-6 flex flex-wrap items-end gap-x-10 gap-y-5"
     >
       <div className="min-w-0">
         <h2 className="text-xl font-semibold wrap-anywhere">
@@ -240,9 +230,9 @@ function LeadUp({
   return (
     <section
       aria-labelledby="lead-up"
-      className={`${panelClass} mt-6 px-5 pt-5 pb-6 md:px-6`}
+      className={`${panelClass} mb-14 px-5 pt-6 pb-6 md:px-8`}
     >
-      <h2 id="lead-up" className="mb-4 text-lg font-semibold wrap-anywhere">
+      <h2 id="lead-up" className="mb-6 text-xl font-semibold wrap-anywhere">
         {rows.length > 0
           ? `What happened before ${investigation.endpoint.name} failed`
           : `No workflow runs or deployments were recorded before ${investigation.endpoint.name} failed`}
@@ -265,14 +255,8 @@ function LeadUp({
   );
 }
 
-const MARKS: Record<Lane["state"], string> = {
-  recorded: "border-trail",
-  failing: "border-fail",
-  quiet: "border-line-strong",
-  gap: "border-dotted border-line-strong"
-};
-
-function Panel({
+/** One kind of record, and whether it is being kept. */
+function Part({
   title,
   lane,
   query,
@@ -289,48 +273,47 @@ function Panel({
   children?: ReactNode;
 }) {
   return (
-    <section
-      aria-label={title}
-      className={`${panelClass} mt-6`}
-    >
-      <div className="px-5 pt-5 pb-5 md:px-6">
-        <h2 className="flex items-center gap-3 text-lg font-semibold">
-          {/* Repeats in line form what the text below says. */}
-          {lane ? (
-            <span
-              aria-hidden
-              className={clsx("w-6 border-t-[3px]", MARKS[lane.state])}
-            />
-          ) : null}
-          {title}
-        </h2>
-        {/* The space is held while loading so nothing below it moves. */}
-        {query ? (
-          <div className="mt-2 min-h-12">
+    <Section
+      id={`part-${title.toLowerCase().replaceAll(" ", "-")}`}
+      title={title}
+      note={
+        // The space is held while loading so nothing below it moves.
+        query ? (
+          <div className="min-h-12">
             {lane ? (
               <>
-                <p className="font-medium wrap-anywhere">{lane.title}</p>
-                <p className="text-ink-soft">{lane.detail}</p>
-              </>
-            ) : query.isError ? (
-              <div role="alert">
-                <p>{describeError(query.error)}</p>
-                <Button
-                  className="mt-3"
-                  pending={query.isFetching}
-                  onClick={() => query.refetch()}
-                  aria-label={`Try loading ${title.toLowerCase()} again`}
+                <p
+                  className={clsx(
+                    "font-medium wrap-anywhere",
+                    lane.state === "failing" ? "text-fail" : "text-ink"
+                  )}
                 >
-                  Try again
-                </Button>
-              </div>
-            ) : (
-              <p className="text-ink-soft">Loading…</p>
+                  {lane.title}
+                </p>
+                <p>{lane.detail}</p>
+              </>
+            ) : query.isError ? null : (
+              <p>Loading…</p>
             )}
           </div>
-        ) : null}
-      </div>
-      {lane || !query ? children : null}
-    </section>
+        ) : null
+      }
+    >
+      {query && !lane && query.isError ? (
+        <div role="alert">
+          <p>{describeError(query.error)}</p>
+          <Button
+            className="mt-3"
+            pending={query.isFetching}
+            onClick={() => query.refetch()}
+            aria-label={`Try loading ${title.toLowerCase()} again`}
+          >
+            Try again
+          </Button>
+        </div>
+      ) : lane || !query ? (
+        children
+      ) : null}
+    </Section>
   );
 }

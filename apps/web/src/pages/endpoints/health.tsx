@@ -1,6 +1,6 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
 import clsx from "clsx";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 
 import { describeError } from "../../api/client";
 import type { HealthCheck, HealthPage } from "../../api/contracts";
@@ -34,7 +34,14 @@ export const Cross = ({ className }: { className: string }) => (
 const CHART_CHECKS = 60;
 
 /** Response time of each recent check. Checks are evenly spaced, not timed. */
-export function ResponseChart({ checks }: { checks: HealthCheck[] }) {
+export function ResponseChart({
+  checks,
+  children
+}: {
+  checks: HealthCheck[];
+  /** The state of the endpoint now, above the chart. */
+  children: ReactNode;
+}) {
   const [active, setActive] = useState<number | null>(null);
   const shown = checks.slice(0, CHART_CHECKS).reverse();
   const slowest = Math.max(
@@ -48,38 +55,63 @@ export function ResponseChart({ checks }: { checks: HealthCheck[] }) {
 
   return (
     <figure>
+      <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-2">
+        {children}
+        {/* The space is held, so pointing at a check moves nothing. */}
+        <p aria-hidden className="hidden min-h-12 text-right md:block">
+          {pointed ? (
+            <>
+              <span
+                className={clsx(
+                  "block text-lg font-semibold",
+                  pointed.outcome === "unhealthy" && "text-fail"
+                )}
+              >
+                {pointed.outcome === "healthy"
+                  ? `${pointed.latencyMs.toLocaleString()} ms`
+                  : describeCheck(pointed)}
+              </span>
+              <span className="block text-sm text-ink-soft">
+                {dateTime(pointed.checkedAt)}
+              </span>
+            </>
+          ) : null}
+        </p>
+      </div>
       <div
         role="img"
         aria-label={`Response times of the last ${shown.length} checks. ${failed} failed. The table below lists them.`}
-        className="flex h-40 items-end md:h-52 border-b border-line-strong"
+        className="trail-reveal mt-6 flex h-56 items-end border-b-2 border-ink md:h-80"
         onPointerLeave={() => setActive(null)}
       >
         {shown.map((check) => (
           <span
             key={check.id}
-            className={clsx(
-              "flex h-full max-w-5 flex-1 items-end justify-center",
-              active === check.id && "bg-hover"
-            )}
+            className="flex h-full max-w-10 flex-1 items-end px-px md:px-[2px]"
             onPointerEnter={() => setActive(check.id)}
           >
-            {check.outcome === "healthy" ? (
-              <span
-                className="w-3/5 rounded-t-xs bg-line-strong"
-                style={{
-                  height: `${Math.max(3, (check.latencyMs / slowest) * 100)}%`
-                }}
-              />
-            ) : (
-              <Cross className="mb-1 w-full max-w-2.5" />
-            )}
+            <span
+              className={clsx(
+                "flex w-full items-end justify-center rounded-t-sm transition-opacity duration-150",
+                pointed && active !== check.id && "opacity-40",
+                check.outcome === "healthy" ? "bg-ink" : "h-full bg-fail/20 pb-2"
+              )}
+              style={
+                check.outcome === "healthy"
+                  ? { height: `${Math.max(2, (check.latencyMs / slowest) * 100)}%` }
+                  : undefined
+              }
+            >
+              {check.outcome === "healthy" ? null : (
+                <Cross className="w-full max-w-3" />
+              )}
+            </span>
           </span>
         ))}
       </div>
-      <figcaption className="mt-2 min-h-10 text-sm text-ink-soft">
-        {pointed
-          ? `${dateTime(pointed.checkedAt)}: ${describeCheck(pointed)}, ${pointed.latencyMs.toLocaleString()} ms`
-          : `Last ${shown.length} checks, oldest first. Taller bars took longer; the tallest is ${slowest.toLocaleString()} ms. A cross is a failed check.`}
+      <figcaption className="mt-3 text-sm text-ink-soft">
+        Last {shown.length} checks, oldest first. Taller bars took longer; the
+        tallest is {slowest.toLocaleString()} ms. A cross is a failed check.
       </figcaption>
     </figure>
   );

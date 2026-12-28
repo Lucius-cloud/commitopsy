@@ -13,7 +13,7 @@ import {
 import { Button } from "../../ui/button";
 import { Dialog } from "../../ui/dialog";
 import { Fact, Facts } from "../../ui/facts";
-import { panelClass, panelInset } from "../../ui/page";
+import { Section } from "../../ui/page";
 import { dateTime } from "../../ui/time";
 import { repositoryChoices, SourceForm } from "./source-form";
 
@@ -53,18 +53,11 @@ export function SourceSection({
   const repositories = repositoryChoices(github.data ?? []);
 
   return (
-    <section
-      aria-labelledby="source-title"
-      className={`${panelClass} ${panelInset} py-6`}
+    <Section
+      id="source-title"
+      title="Deployment source"
+      note="Where changes to this service come from. Incidents are compared with this repository’s deployments and workflow runs."
     >
-      <h2 id="source-title" className="text-lg font-semibold">
-        Deployment source
-      </h2>
-      <p className="mt-1 max-w-2xl text-ink-soft">
-        Where changes to this service come from. Incidents are compared with
-        this repository’s deployments and workflow runs.
-      </p>
-
       {sources.data ? (
         <>
           {current ? (
@@ -77,7 +70,7 @@ export function SourceSection({
               <Fact name="In use since">{dateTime(current.createdAt)}</Fact>
             </Facts>
           ) : (
-            <p className="mt-4 font-medium">
+            <p className="text-lg font-semibold">
               None. Incidents here can’t be compared with changes.
             </p>
           )}
@@ -212,6 +205,6 @@ export function SourceSection({
           </Button>
         </div>
       </Dialog>
-    </section>
+    </Section>
   );
 }
