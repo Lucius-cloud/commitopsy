@@ -2,6 +2,7 @@
 import {
   and,
   asc,
+  count,
   desc,
   eq,
   isNull,
@@ -20,8 +21,19 @@ import {
   githubAppInstallations,
   githubAppRepositories,
   healthCheckResults,
-  monitoredEndpoints
+  monitoredEndpoints,
+  workspaces
 } from "./schema.js";
+
+/** Anyone can sign in, so one workspace can't use up the shared checker. */
+export const MAX_ACTIVE_ENDPOINTS = 10;
+
+export class EndpointLimitError extends Error {
+  constructor() {
+    super("endpoint_limit_reached");
+    this.name = "EndpointLimitError";
+  }
+}
 
 // -----------------------------------------------------------------------------
 // Repository contracts
@@ -193,21 +205,58 @@ export class DrizzleWorkspaceEndpointRepository {
   // ---------------------------------------------------------------------------
 
   /**
+   * Throws when the workspace already checks as many endpoints as it may.
+   *
+   * Locks the workspace row until the transaction ends, so simultaneous
+   * requests can't pass the limit together.
+   */
+  private async assertBelowActiveLimit(
+    tx: Pick<NodePgDatabase<typeof schema>, "select">,
+    workspaceId: string
+  ): Promise<void> {
+    await tx
+      .select({ id: workspaces.id })
+      .from(workspaces)
+      .where(eq(workspaces.id, workspaceId))
+      .for("no key update");
+
+    const [active] = await tx
+      .select({ total: count() })
+      .from(monitoredEndpoints)
+      .where(
+        and(
+          eq(monitoredEndpoints.workspaceId, workspaceId),
+          eq(monitoredEndpoints.enabled, true)
+        )
+      );
+
+    if ((active?.total ?? 0) >= MAX_ACTIVE_ENDPOINTS) {
+      throw new EndpointLimitError();
+    }
+  }
+
+  /**
    * Creates an enabled endpoint inside the specified workspace.
+   *
+   * Throws EndpointLimitError at MAX_ACTIVE_ENDPOINTS.
    */
   async createForWorkspace(
     input: NewWorkspaceEndpoint
   ): Promise<WorkspaceEndpoint> {
-    const [created] = await this.db
-      .insert(monitoredEndpoints)
-      .values({
-        workspaceId: input.workspaceId,
-        name: input.name,
-        url: input.url,
-        intervalSeconds: input.intervalSeconds,
-        enabled: true
-      })
-      .returning();
+    const [created] = await this.db.transaction(async (tx) => {
+      await this.assertBelowActiveLimit(tx, input.workspaceId);
+
+      return tx
+        .insert(monitoredEndpoints)
+        .values({
+          workspaceId: input.workspaceId,
+          name: input.name,
+          url: input.url,
+          intervalSeconds: input.intervalSeconds,
+          enabled: true
+        })
+        .returning();
+    });
 
     if (!created) {
       throw new Error("Monitored endpoint was not created");
@@ -412,16 +461,30 @@ export class DrizzleWorkspaceEndpointRepository {
       );
     }
 
-    const [updated] = await this.db
-      .update(monitoredEndpoints)
-      .set(changes)
-      .where(
-        and(
-          eq(monitoredEndpoints.id, endpointId),
-          eq(monitoredEndpoints.workspaceId, workspaceId)
-        )
-      )
-      .returning();
+    const target = and(
+      eq(monitoredEndpoints.id, endpointId),
+      eq(monitoredEndpoints.workspaceId, workspaceId)
+    );
+
+    const [updated] = await this.db.transaction(async (tx) => {
+      if (changes.enabled) {
+        const [paused] = await tx
+          .select({ id: monitoredEndpoints.id })
+          .from(monitoredEndpoints)
+          .where(and(target, eq(monitoredEndpoints.enabled, false)));
+
+        // Resuming adds an active endpoint, just like creating one.
+        if (paused) {
+          await this.assertBelowActiveLimit(tx, workspaceId);
+        }
+      }
+
+      return tx
+        .update(monitoredEndpoints)
+        .set(changes)
+        .where(target)
+        .returning();
+    });
 
     return updated ?? null;
   }

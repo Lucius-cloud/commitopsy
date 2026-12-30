@@ -6,12 +6,14 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createAppRouter } from "../src/app/router";
 import {
   endpoint,
+  ENDPOINT,
   incident,
   INVESTIGATION,
   investigation,
   OTHER_WORKSPACE_ID,
   replies,
   signedOut,
+  source,
   workspace,
   WORKSPACE_ID,
   type Replies
@@ -183,7 +185,81 @@ describe("overview", () => {
         [`GET ${base}/github-app/repositories`]: [404, { error: "not_found" }]
       })
     );
-    await screen.findByText("GitHub isn’t set up on this server");
+    await screen.findByText(/GitHub isn’t set up on this server/);
+  });
+
+  it("starts a new workspace with a test address in one click", async () => {
+    const user = userEvent.setup();
+    const { api, calls } = open("/", replies(empty));
+    const steps = await screen.findByRole("region", {
+      name: "Set up your first case"
+    });
+    expect(steps).toHaveTextContent("0 of 3 on record");
+
+    const test = endpoint({
+      name: "Broken test",
+      url: "https://httpbin.org/status/503"
+    });
+    api[`POST ${base}/endpoints`] = [201, { endpoint: test }];
+    api[`GET ${base}/endpoints`] = [200, { endpoints: [test] }];
+    await user.click(
+      within(steps).getByRole("button", { name: /Always fails/ })
+    );
+
+    expect(
+      await within(steps).findByRole("link", { name: /Always fails/ })
+    ).toHaveAttribute("href", `/w/${WORKSPACE_ID}/endpoints/1`);
+    expect(steps).toHaveTextContent("1 of 3 on record");
+    expect(calls).toContain(`POST ${base}/endpoints`);
+    // Its checks are shown from here on.
+    expect(screen.getByRole("region", { name: "Health" })).toBeInTheDocument();
+  });
+
+  it("explains why a test address can’t be added", async () => {
+    const user = userEvent.setup();
+    open(
+      "/",
+      replies({
+        [`POST ${base}/endpoints`]: [409, { error: "endpoint_limit_reached" }]
+      })
+    );
+    await user.click(
+      await screen.findByRole("button", { name: /Always healthy/ })
+    );
+    await screen.findByText(/Pause one to make room/);
+  });
+
+  it("asks for the link once both sides are recorded", async () => {
+    open("/", replies());
+
+    expect(
+      await screen.findByRole("link", { name: "Choose an address" })
+    ).toHaveAttribute("href", `/w/${WORKSPACE_ID}/github`);
+  });
+
+  it.each([
+    [
+      "everything is recorded",
+      { [`GET ${ENDPOINT}/deployment-sources`]: [200, { deploymentSources: [source()] }] }
+    ],
+    [
+      "it can’t tell",
+      { [`GET ${ENDPOINT}/deployment-sources`]: [403, { error: "forbidden" }] }
+    ],
+    [
+      "the person is a member",
+      { "GET /api/workspaces": [200, { workspaces: [workspace({ role: "member" })] }] }
+    ]
+  ] as Array<[string, Replies]>)("leaves the first steps out when %s", async (_, over) => {
+    const { router } = open("/", replies(over));
+
+    await screen.findByText("Checking 1 endpoint");
+    await vi.waitFor(() =>
+      expect(router.options.context.queryClient.isFetching()).toBe(0)
+    );
+    expect(
+      screen.queryByRole("region", { name: "Set up your first case" })
+    ).not.toBeInTheDocument();
   });
 
   it("names the endpoints that are failing", async () => {

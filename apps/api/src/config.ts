@@ -78,6 +78,11 @@ const configSchema = z
 
     GITHUB_APP_OAUTH_CALLBACK_URL: optionalUrl,
 
+    // Incident emails. Off unless both are set.
+    RESEND_API_KEY: optionalString,
+
+    ALERT_EMAIL_FROM: optionalString,
+
     HEALTH_CHECK_POLL_INTERVAL_MS: z.coerce
       .number()
       .int()
@@ -100,6 +105,14 @@ const configSchema = z
       .default(100)
   })
   .superRefine((config, ctx) => {
+    if (!config.RESEND_API_KEY !== !config.ALERT_EMAIL_FROM) {
+      ctx.addIssue({
+        code: "custom",
+        path: [config.RESEND_API_KEY ? "ALERT_EMAIL_FROM" : "RESEND_API_KEY"],
+        message: "RESEND_API_KEY and ALERT_EMAIL_FROM must be set together"
+      });
+    }
+
     const githubAppFields = [
       "GITHUB_APP_SLUG",
       "GITHUB_APP_CLIENT_ID",

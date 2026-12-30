@@ -95,6 +95,9 @@ export function describeError(error: unknown): string {
   if (code === "unexpected_response") {
     return "Commitopsy sent data this page can’t read. Reload to get the latest version.";
   }
+  if (code === "endpoint_limit_reached") {
+    return "This workspace already checks as many endpoints as it can. Pause one to make room.";
+  }
   if (status === 403) {
     return "Your role in this workspace doesn’t allow this. Ask an owner or admin.";
   }

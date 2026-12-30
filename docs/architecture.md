@@ -20,6 +20,26 @@ GitHub supplies `X-GitHub-Delivery`. The handler validates its UUID form and the
 
 The code normalizes a limited subset of fields rather than retaining the full raw webhook body. Workflow path changes, commit/run references and a small number of descriptive fields are sufficient for the next correlation milestone.
 
-### Next design decision
+## Incidents and evidence
 
-When the health monitor and 15-minute rule are implemented, define late-event policy explicitly. In particular, specify whether an incoming event can revise an incident after the rule's initial evaluation, how duplicate health failures are grouped into state transitions, and how incidents are deduplicated under concurrent processing.
+### When an incident opens and closes
+
+Two failed checks in a row open an incident, dated to the first failure. Two healthy checks in a row close it, dated to the first of them. A check result and the incident change are written in one transaction with the endpoint locked, and a unique index allows one open incident per endpoint.
+
+"In a row" also means close in time. Results further apart than three intervals, or five minutes if that is longer, are not counted together. Otherwise a server that slept for hours would report an outage it never saw.
+
+### Late events
+
+Evidence is not stored with an incident. It is worked out from the recorded events every time an investigation is opened, so an event that arrives late is included as soon as it is there. The window compares `occurred_at`, never the arrival time.
+
+### Timing is not cause
+
+A deployment is only linked if exactly one fits: it succeeded, in the mapped environment, within 15 minutes before the first failure, and its mapping existed when the deployment was created. Several candidates are reported as ambiguous, and missing data as insufficient. Every result carries `causation: "not_established"`.
+
+## Alerts
+
+Emails are claimed in the database before they are sent, and released if sending fails. A claim is a timestamp on the incident, so a restart doesn't send an email twice. Only incidents from the last hour are considered, only the owner's verified address is used, and one endpoint causes at most one "opened" email in 30 minutes. Emails state facts and link to the incident; they never name a cause.
+
+## One process
+
+In production, one process serves the web app and the API and runs the health checks. That keeps sign-in cookies on one origin and hosting simple. Nothing divides the work between several copies of the server: each would check every endpoint. Incidents would still be right, because results for one endpoint are saved one at a time.

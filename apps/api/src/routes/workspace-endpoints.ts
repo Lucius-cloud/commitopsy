@@ -9,9 +9,10 @@ import { z } from "zod";
 
 import type { auth } from "../auth.js";
 
-import type {
-  DrizzleWorkspaceEndpointRepository,
-  WorkspaceEndpointChanges
+import {
+  EndpointLimitError,
+  type DrizzleWorkspaceEndpointRepository,
+  type WorkspaceEndpointChanges
 } from "../db/workspace-endpoint-repository.js";
 
 import type {
@@ -700,6 +701,14 @@ export function createWorkspaceEndpointsRouter(
           endpoint
         });
       } catch (error) {
+        if (error instanceof EndpointLimitError) {
+          res.status(409).json({
+            error: error.message
+          });
+
+          return;
+        }
+
         next(error);
       }
     }

@@ -6,6 +6,8 @@ export default defineConfig({
   testDir: "e2e",
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
+  // Shared runners have no graphics card, so the 3D pages can be slow there.
+  retries: process.env.CI ? 2 : 0,
   use: { baseURL: `http://localhost:${port}`, trace: process.env.CI ? "retain-on-failure" : "off" },
   projects: [
     {

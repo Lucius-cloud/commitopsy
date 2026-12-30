@@ -1,0 +1,47 @@
+# One free service on Render: the API, the health checker and the web app.
+# README.md explains the setup in order.
+services:
+  - type: web
+    name: commitopsy
+    runtime: node
+    plan: free
+    # Can't be changed later. Create the Neon database in the same region.
+    region: singapore
+    branch: main
+    # Deploys only commits that passed .github/workflows/ci.yml.
+    autoDeployTrigger: checksPass
+    buildCommand: npm ci && npm run build
+    # With a domain of your own, replace both uses of RENDER_EXTERNAL_URL.
+    startCommand: >-
+      BETTER_AUTH_URL=$RENDER_EXTERNAL_URL
+      GITHUB_APP_OAUTH_CALLBACK_URL=$RENDER_EXTERNAL_URL/api/github-app/oauth/callback
+      node apps/api/dist/server.js
+    healthCheckPath: /health/ready
+    envVars:
+      # Render sets NODE_ENV=production by itself, and only while running.
+      # Set here, it would keep npm from installing the build tools.
+      - key: NODE_VERSION
+        value: "22"
+      - key: BETTER_AUTH_SECRET
+        generateValue: true
+      # Copy the generated value into the GitHub App's webhook settings.
+      - key: GITHUB_WEBHOOK_SECRET
+        generateValue: true
+
+      # Render asks for these. They never belong in this file.
+      - key: DATABASE_URL
+        sync: false
+      - key: GITHUB_CLIENT_ID
+        sync: false
+      - key: GITHUB_CLIENT_SECRET
+        sync: false
+      - key: GITHUB_APP_SLUG
+        sync: false
+      - key: GITHUB_APP_CLIENT_ID
+        sync: false
+      - key: GITHUB_APP_CLIENT_SECRET
+        sync: false
+      - key: GITHUB_APP_PRIVATE_KEY
+        sync: false
+      # Incident emails are optional: add RESEND_API_KEY and ALERT_EMAIL_FROM
+      # together in the dashboard.

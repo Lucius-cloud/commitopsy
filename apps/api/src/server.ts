@@ -47,7 +47,16 @@ import {
   GithubAppRepositorySyncService
 } from "./github/github-app-repository-sync-service.js";
 
+import {
+  DrizzleIncidentAlertRepository
+} from "./db/incident-alert-repository.js";
+import { applyMigrations } from "./db/migrate.js";
+
+import { IncidentAlerts } from "./alerts/incident-alerts.js";
+import { createResendSender } from "./alerts/resend.js";
+
 import { createApp } from "./app.js";
+import { webBuildFolder } from "./web-app.js";
 import { loadConfig } from "./config.js";
 
 import {
@@ -64,6 +73,8 @@ import {
 
 async function main() {
   const config = loadConfig();
+
+  await applyMigrations(pool);
 
   // ---------------------------------------------------------------------------
   // Initialize existing repositories
@@ -153,6 +164,22 @@ async function main() {
   });
 
   // ---------------------------------------------------------------------------
+  // Incident emails
+  // ---------------------------------------------------------------------------
+
+  const incidentAlerts =
+    config.RESEND_API_KEY && config.ALERT_EMAIL_FROM
+      ? new IncidentAlerts({
+          repository: new DrizzleIncidentAlertRepository(db),
+          send: createResendSender({
+            apiKey: config.RESEND_API_KEY,
+            from: config.ALERT_EMAIL_FROM
+          }),
+          appUrl: config.BETTER_AUTH_URL
+        })
+      : undefined;
+
+  // ---------------------------------------------------------------------------
   // Create the Express application exactly once
   // ---------------------------------------------------------------------------
 
@@ -169,6 +196,11 @@ async function main() {
     // completely when GitHub App integration is not configured.
     ...(githubApp ? { githubApp } : {}),
 
+    // In development, Vite serves the web app and passes /api on.
+    ...(config.NODE_ENV === "production"
+      ? { webAppFolder: webBuildFolder }
+      : {}),
+
     readinessCheck: async () => {
       await pool.query("SELECT 1");
     }
@@ -180,6 +212,7 @@ async function main() {
 
   const server = app.listen(config.PORT, () => {
     healthCheckScheduler.start();
+    incidentAlerts?.start();
 
     console.info(
       JSON.stringify({
@@ -190,6 +223,9 @@ async function main() {
 
         githubApp: {
           enabled: githubAppConfigured
+        },
+        incidentAlerts: {
+          enabled: incidentAlerts !== undefined
         },
 
         healthCheckScheduler: {
@@ -261,6 +297,7 @@ async function main() {
         // Stop new scheduled work and drain active health checks.
         const results = await Promise.allSettled([
           healthCheckScheduler.stop(),
+          incidentAlerts?.stop(),
           serverClosed
         ]);
 

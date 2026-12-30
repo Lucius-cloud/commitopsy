@@ -61,6 +61,10 @@ const VIEW_ANGLE = 28;
 const ARRIVAL = 0.9;
 /** How near to an edge a label may come, in pixels. */
 const EDGE = 8;
+/** Heights of a pin's stem and label, and the space between two labels. */
+const STEM = 24;
+const LABEL = 30;
+const LABEL_GAP = 4;
 /** How fast a wave runs through the ground, and for how long. */
 const WAVE_SPEED = 17;
 const WAVE_LASTS = 1.3;
@@ -170,6 +174,8 @@ export function createField(
   posts.receiveShadow = true;
   posts.frustumCulled = false;
   const matrix = new THREE.Matrix4();
+  /** Posts start below the ground, unless nothing may move. */
+  const start = still ? 0 : -1.6;
   // The front is drawn first, so what it hides costs next to nothing.
   const slot = (index: number) => count - 1 - index;
   for (let index = 0; index < count; index += 1) {
@@ -177,7 +183,7 @@ export function createField(
       slot(index),
       matrix.makeTranslation(
         place.x(index % columns),
-        0,
+        start,
         place.z(Math.floor(index / columns))
       )
     );
@@ -238,7 +244,7 @@ export function createField(
     heights: new Float32Array(count),
     tones: new Float32Array(count)
   };
-  const height = new Float32Array(count).fill(still ? 0 : -1.6);
+  const height = new Float32Array(count).fill(start);
   const tone = new Float32Array(count);
   let focus: number | null = null;
   let focusTo = 0;
@@ -305,6 +311,7 @@ export function createField(
       const column = index % columns;
       if (!still && age < (column / columns) * ARRIVAL) {
         left = 1;
+        if (repaint) colors.post.toArray(paint, slot(index) * 3);
         continue;
       }
 
@@ -353,8 +360,7 @@ export function createField(
         color.toArray(paint, slot(index) * 3);
       }
     }
-    // Posts that haven't come up yet still need their colour.
-    if (left < 1) repaint = false;
+    repaint = false;
     posts.instanceMatrix.needsUpdate = true;
     posts.instanceColor!.needsUpdate = true;
 
@@ -370,17 +376,44 @@ export function createField(
     renderer.shadowMap.needsUpdate = !running || drawn % 2 === 0;
     renderer.render(scene, camera);
 
-    for (const { element, column, row, height: above } of pins) {
-      point.set(place.x(column), above, place.z(row)).project(camera);
-      const x = ((point.x + 1) / 2) * canvas.clientWidth;
-      const y = ((1 - point.y) / 2) * canvas.clientHeight;
-      element.style.visibility =
-        x < EDGE || x > canvas.clientWidth - EDGE ? "hidden" : "visible";
+    const placed = pins
+      .map(({ element, column, row, height: above }) => {
+        point.set(place.x(column), above, place.z(row)).project(camera);
+        return {
+          element,
+          x: ((point.x + 1) / 2) * canvas.clientWidth,
+          y: ((1 - point.y) / 2) * canvas.clientHeight
+        };
+      })
+      .sort((left, right) => right.y - left.y);
+    const labels: Array<{ left: number; right: number; top: number }> = [];
+
+    for (const { element, x, y } of placed) {
+      const visible = x >= EDGE && x <= canvas.clientWidth - EDGE;
+      element.style.visibility = visible ? "visible" : "hidden";
       // Near an edge the label moves in, and its stem stays in place.
       const half = (element.firstElementChild?.clientWidth ?? 0) / 2 + EDGE;
       const nudge =
         Math.max(0, half - x) - Math.max(0, x + half - canvas.clientWidth);
       element.style.setProperty("--nudge", `${nudge.toFixed(1)}px`);
+      // A label behind another one gets a longer stem, so both can be read.
+      const left = x + nudge - half + EDGE;
+      const right = x + nudge + half - EDGE;
+      let lift = 0;
+      for (const label of labels) {
+        const bottom = y - STEM - lift;
+        if (
+          left < label.right &&
+          right > label.left &&
+          bottom > label.top - LABEL_GAP
+        ) {
+          lift += bottom - label.top + LABEL_GAP;
+        }
+      }
+      if (visible) {
+        labels.push({ left, right, top: y - STEM - lift - LABEL });
+      }
+      element.style.setProperty("--lift", `${lift.toFixed(1)}px`);
       element.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
     }
     if (!ready) {

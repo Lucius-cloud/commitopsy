@@ -1,0 +1,73 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  api:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: commitopsy_dev
+          POSTGRES_USER: commitopsy_dev
+          POSTGRES_PASSWORD: commitopsy_dev_local_only
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U commitopsy_dev"
+          --health-interval 5s
+          --health-retries 10
+    env:
+      # Values for a database and accounts that exist only during this job.
+      DATABASE_URL: postgres://commitopsy_dev:commitopsy_dev_local_only@127.0.0.1:5433/commitopsy_dev
+      NODE_ENV: test
+      BETTER_AUTH_URL: http://localhost:4000
+      BETTER_AUTH_SECRET: only-for-tests-only-for-tests-only-for-tests
+      GITHUB_WEBHOOK_SECRET: only-for-tests-only-for-tests-only-for-tests
+      GITHUB_CLIENT_ID: only-for-tests
+      GITHUB_CLIENT_SECRET: only-for-tests
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck --workspace @commitopsy/api
+      - run: npm test --workspace @commitopsy/api
+      - run: npm run db:migrate
+      - run: npm run test:integration
+
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test --workspace @commitopsy/web
+      - run: npm run build
+      # Uses the Chrome that comes with the runner.
+      - run: npm run test:e2e
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: playwright-traces
+          path: apps/web/test-results
+          if-no-files-found: ignore
+          retention-days: 7

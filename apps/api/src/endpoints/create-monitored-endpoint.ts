@@ -8,6 +8,7 @@ import {
 } from "../health-check/check-endpoint.js";
 
 import {
+  EndpointLimitError,
   type NewWorkspaceEndpoint,
   type WorkspaceEndpoint,
   type DrizzleWorkspaceEndpointRepository
@@ -43,7 +44,8 @@ export type EndpointCreationErrorCode =
   | "blocked_address"
   | "dns_timeout"
   | "dns_resolution_failed"
-  | "endpoint_already_exists";
+  | "endpoint_already_exists"
+  | "endpoint_limit_reached";
 
 export class EndpointCreationError extends Error {
   constructor(
@@ -138,6 +140,13 @@ export async function createMonitoredEndpoint(
     if (isDuplicateWorkspaceUrlError(error)) {
       throw new EndpointCreationError(
         "endpoint_already_exists",
+        409
+      );
+    }
+
+    if (error instanceof EndpointLimitError) {
+      throw new EndpointCreationError(
+        "endpoint_limit_reached",
         409
       );
     }

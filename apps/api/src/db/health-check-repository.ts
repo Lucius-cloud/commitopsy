@@ -27,6 +27,14 @@ import {
   type HealthCheckOutcome
 } from "./schema.js";
 
+/**
+ * Checks stop while the server is down or an endpoint is paused. Two results
+ * from either side of such a gap say nothing about the time between them, so
+ * they don't count as consecutive.
+ */
+const MAX_MISSED_INTERVALS = 3;
+const MIN_ALLOWED_GAP_SECONDS = 300;
+
 // -----------------------------------------------------------------------------
 // Repository contracts
 // -----------------------------------------------------------------------------
@@ -206,7 +214,8 @@ export class DrizzleHealthCheckRepository
    * - Two latest consecutive healthy observations.
    * - A currently open incident exists.
    *
-   * Mixed observations do not open or resolve incidents.
+   * Mixed observations do not open or resolve incidents. Neither do two
+   * observations with a long gap between them; see MAX_MISSED_INTERVALS.
    *
    * The endpoint row is locked before inserting the observation.
    * This serializes incident processing for the same endpoint,
@@ -226,7 +235,8 @@ export class DrizzleHealthCheckRepository
 
       const [lockedEndpoint] = await tx
         .select({
-          id: monitoredEndpoints.id
+          id: monitoredEndpoints.id,
+          intervalSeconds: monitoredEndpoints.intervalSeconds
         })
         .from(monitoredEndpoints)
         .where(
@@ -290,6 +300,18 @@ export class DrizzleHealthCheckRepository
 
       // Newest first; previous represents the older observation.
       if (!latest || !previous) {
+        return saved;
+      }
+
+      const allowedGapSeconds = Math.max(
+        lockedEndpoint.intervalSeconds * MAX_MISSED_INTERVALS,
+        MIN_ALLOWED_GAP_SECONDS
+      );
+
+      const gapMs =
+        latest.checkedAt.getTime() - previous.checkedAt.getTime();
+
+      if (gapMs > allowedGapSeconds * 1_000) {
         return saved;
       }
 

@@ -16,7 +16,7 @@ import { panelClass, rowsClass, Section } from "../ui/page";
 import { Quips } from "../ui/quips";
 import { dateTime, duration } from "../ui/time";
 import { Words } from "../ui/words";
-import { ConnectButton } from "./github/connect-button";
+import { FirstSteps, useFirstSteps } from "./first-steps";
 import { IncidentRow } from "./incidents";
 import { associatedKeys, buildRows, limitRows } from "./investigation/model";
 import { Trail, TrailKey } from "./investigation/trail";
@@ -41,6 +41,7 @@ export function OverviewPage({ workspace }: { workspace: Workspace }) {
   const incidents = useQuery(recentIncidentsQuery(workspace.id));
 
   const canManage = workspace.role !== "member";
+  const progress = useFirstSteps(workspace, endpoints.data, github.data);
   const changes = github.isSuccess ? describeChanges(github.data) : undefined;
   const health = endpoints.data && describeHealth(endpoints.data);
   const incident = incidents.data && describeIncidents(incidents.data);
@@ -106,26 +107,38 @@ export function OverviewPage({ workspace }: { workspace: Workspace }) {
           </Part>
         ) : null}
 
-        <Part title="Health" lane={health} query={endpoints}>
-          {endpoints.data?.length ? (
-            <Signals
-              workspaceId={workspace.id}
-              endpoints={endpoints.data}
-              incidents={all}
-              limit={8}
-            />
-          ) : (
-            <Link
-              to="/w/$workspaceId/endpoints"
-              params={{ workspaceId: workspace.id }}
-              className={
-                canManage ? `${controlClass} ${primaryClass}` : linkClass
-              }
-            >
-              {canManage ? "Add an endpoint" : "See endpoints"}
-            </Link>
-          )}
-        </Part>
+        {progress && endpoints.data && github.data !== undefined ? (
+          <FirstSteps
+            workspaceId={workspace.id}
+            endpoints={endpoints.data}
+            installations={github.data}
+            progress={progress}
+          />
+        ) : null}
+
+        {/* The first steps already cover whatever isn't recorded. */}
+        {progress && !progress.watching ? null : (
+          <Part title="Health" lane={health} query={endpoints}>
+            {endpoints.data?.length ? (
+              <Signals
+                workspaceId={workspace.id}
+                endpoints={endpoints.data}
+                incidents={all}
+                limit={8}
+              />
+            ) : (
+              <Link
+                to="/w/$workspaceId/endpoints"
+                params={{ workspaceId: workspace.id }}
+                className={
+                  canManage ? `${controlClass} ${primaryClass}` : linkClass
+                }
+              >
+                {canManage ? "Add an endpoint" : "See endpoints"}
+              </Link>
+            )}
+          </Part>
+        )}
 
         <Part title="Incidents" lane={incident} query={incidents}>
           {past.length > 0 ? (
@@ -141,25 +154,24 @@ export function OverviewPage({ workspace }: { workspace: Workspace }) {
           ) : null}
         </Part>
 
-        <Part title="Changes" lane={changes} query={github}>
-          {github.data?.length === 0 ? (
-            canManage ? (
-              <ConnectButton workspaceId={workspace.id} />
-            ) : (
+        {progress && !github.data?.length ? null : (
+          <Part title="Changes" lane={changes} query={github}>
+            {github.data?.length === 0 ? (
+              // Owners and admins get the first steps instead.
               <p className="text-ink-soft">
                 Ask a workspace owner or admin to connect GitHub.
               </p>
-            )
-          ) : github.data ? (
-            <Link
-              to="/w/$workspaceId/github"
-              params={{ workspaceId: workspace.id }}
-              className={`${controlClass} ${secondaryClass}`}
-            >
-              See GitHub
-            </Link>
-          ) : null}
-        </Part>
+            ) : github.data ? (
+              <Link
+                to="/w/$workspaceId/github"
+                params={{ workspaceId: workspace.id }}
+                className={`${controlClass} ${secondaryClass}`}
+              >
+                See GitHub
+              </Link>
+            ) : null}
+          </Part>
+        )}
       </div>
     </div>
   );

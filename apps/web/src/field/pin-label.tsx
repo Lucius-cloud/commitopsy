@@ -35,7 +35,7 @@ export function PinLabel({
       >
         {children}
       </span>
-      <span className={clsx("h-6 w-px", stem)} />
+      <span className={clsx("h-[calc(1.5rem+var(--lift,0px))] w-px", stem)} />
     </span>
   );
 }

@@ -16,7 +16,9 @@ import {
 } from "../../src/db/schema.js";
 
 import {
-  DrizzleWorkspaceEndpointRepository
+  DrizzleWorkspaceEndpointRepository,
+  EndpointLimitError,
+  MAX_ACTIVE_ENDPOINTS
 } from "../../src/db/workspace-endpoint-repository.js";
 
 // -----------------------------------------------------------------------------
@@ -282,5 +284,53 @@ describe("Workspace endpoint repository PostgreSQL integration", () => {
 
     expect(unaffectedEndpoint?.enabled).toBe(true);
     expect(unaffectedEndpoint?.name).toBe(endpointBName);
+  });
+
+  it("limits active endpoints, even for simultaneous requests", async () => {
+    const [workspace] = await db
+      .insert(workspaces)
+      .values({ name: "Endpoint limit test" })
+      .returning({ id: workspaces.id });
+    const workspaceId = workspace!.id;
+    workspaceIds.push(workspaceId);
+
+    const create = async () => {
+      const endpoint = await repository.createForWorkspace({
+        workspaceId,
+        name: "Limit test",
+        url: `https://${randomUUID()}.example.invalid/`,
+        intervalSeconds: 3600
+      });
+      endpointIds.push(endpoint.id);
+      return endpoint;
+    };
+
+    const results = await Promise.allSettled(
+      Array.from({ length: MAX_ACTIVE_ENDPOINTS + 3 }, create)
+    );
+    const created = results.filter((result) => result.status === "fulfilled");
+    const refused = results.filter((result) => result.status === "rejected");
+
+    expect(created).toHaveLength(MAX_ACTIVE_ENDPOINTS);
+    expect(
+      refused.every(({ reason }) => reason instanceof EndpointLimitError)
+    ).toBe(true);
+
+    // Pausing one makes room, and then the paused one has to wait.
+    const paused = created[0]!.value;
+    await repository.disableForWorkspace(paused.id, workspaceId);
+    await create();
+    await expect(
+      repository.updateForWorkspace(paused.id, workspaceId, { enabled: true })
+    ).rejects.toBeInstanceOf(EndpointLimitError);
+
+    // Other changes still work at the limit.
+    const active = created[1]!.value;
+    const renamed = await repository.updateForWorkspace(
+      active.id,
+      workspaceId,
+      { name: "Renamed", enabled: true }
+    );
+    expect(renamed?.name).toBe("Renamed");
   });
 });

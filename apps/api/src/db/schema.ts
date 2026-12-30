@@ -1145,6 +1145,17 @@ export const incidents = pgTable(
       mode: "date"
     }),
 
+    // When the email about each change was claimed for sending.
+    openedAlertAt: timestamp("opened_alert_at", {
+      withTimezone: true,
+      mode: "date"
+    }),
+
+    resolvedAlertAt: timestamp("resolved_alert_at", {
+      withTimezone: true,
+      mode: "date"
+    }),
+
     createdAt: timestamp("created_at", {
       withTimezone: true,
       mode: "date"

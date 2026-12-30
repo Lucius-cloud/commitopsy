@@ -139,6 +139,21 @@ const screens: Array<[string, string, Replies, string]> = [
     }),
     "Nothing is being recorded yet"
   ],
+  [
+    "half-recorded workspace",
+    "/",
+    replies({
+      [`GET ${base}/endpoints`]: [
+        200,
+        {
+          endpoints: [
+            endpoint({ name: "Healthy test", url: "https://example.com/" })
+          ]
+        }
+      ]
+    }),
+    "Health and changes are both being recorded"
+  ],
   ["worst-case data", "/", worstCase, "8 open incidents"],
   [
     "failing workspace",

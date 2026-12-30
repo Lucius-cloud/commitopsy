@@ -12,4 +12,16 @@ export const pool = new Pool({
   connectionTimeoutMillis: 5_000
 });
 
+// Hosted databases close idle connections. Without a listener, that error
+// would stop the whole process. The pool replaces the connection by itself.
+pool.on("error", (error) => {
+  console.error(
+    JSON.stringify({
+      level: "error",
+      message: "Idle database connection closed",
+      errorName: error.name
+    })
+  );
+});
+
 export const db = drizzle(pool, { schema });

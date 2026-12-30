@@ -13,7 +13,8 @@ import {
 import {
   asc,
   eq,
-  inArray
+  inArray,
+  sql
 } from "drizzle-orm";
 
 import { Pool } from "pg";
@@ -301,6 +302,69 @@ describe("Incident detection PostgreSQL integration", () => {
       recoveredAt: null,
       resolvedAt: null
     });
+  });
+
+  // Moves the endpoint's checks into the past, as after a server restart.
+  const age = (endpointId: number, seconds: number) =>
+    db
+      .update(healthCheckResults)
+      .set({
+        checkedAt: sql`${healthCheckResults.checkedAt} - ${seconds} * interval '1 second'`
+      })
+      .where(eq(healthCheckResults.endpointId, endpointId));
+
+  it("does not join failures from either side of a long gap", async () => {
+    const endpointId = await createEndpoint("Failure gap test");
+
+    await saveObservation(endpointId, "unhealthy");
+    await age(endpointId, 301);
+
+    const afterGap = await saveObservation(endpointId, "unhealthy");
+    expect(await getIncidents(endpointId)).toHaveLength(0);
+
+    await saveObservation(endpointId, "unhealthy");
+    const rows = await getIncidents(endpointId);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.startedAt).toEqual(afterGap.checkedAt);
+  });
+
+  it("does not join recoveries from either side of a long gap", async () => {
+    const endpointId = await createEndpoint("Recovery gap test");
+
+    await saveObservation(endpointId, "unhealthy");
+    await saveObservation(endpointId, "unhealthy");
+    await saveObservation(endpointId, "healthy");
+    await db
+      .update(incidents)
+      .set({
+        startedAt: sql`${incidents.startedAt} - interval '301 seconds'`,
+        detectedAt: sql`${incidents.detectedAt} - interval '301 seconds'`
+      })
+      .where(eq(incidents.endpointId, endpointId));
+    await age(endpointId, 301);
+
+    const afterGap = await saveObservation(endpointId, "healthy");
+    expect((await getIncidents(endpointId))[0]?.status).toBe("open");
+
+    await saveObservation(endpointId, "healthy");
+    expect((await getIncidents(endpointId))[0]).toMatchObject({
+      status: "resolved",
+      recoveredAt: afterGap.checkedAt
+    });
+  });
+
+  it("allows a longer gap for endpoints with a longer interval", async () => {
+    const endpointId = await createEndpoint("Long interval test");
+    await db
+      .update(monitoredEndpoints)
+      .set({ intervalSeconds: 600 })
+      .where(eq(monitoredEndpoints.id, endpointId));
+
+    await saveObservation(endpointId, "unhealthy");
+    await age(endpointId, 1_700);
+    await saveObservation(endpointId, "unhealthy");
+
+    expect(await getIncidents(endpointId)).toHaveLength(1);
   });
 
   it("requires unhealthy observations to be consecutive", async () => {

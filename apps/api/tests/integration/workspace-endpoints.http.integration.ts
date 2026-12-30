@@ -38,7 +38,8 @@ import {
 } from "../../src/db/workspace-repository.js";
 
 import {
-  DrizzleWorkspaceEndpointRepository
+  DrizzleWorkspaceEndpointRepository,
+  EndpointLimitError
 } from "../../src/db/workspace-endpoint-repository.js";
 
 import {
@@ -1542,6 +1543,31 @@ describe(
         });
       }
     );
+
+    it("explains the endpoint limit", async () => {
+      const limit = new EndpointLimitError();
+      vi.spyOn(endpointRepository, "createForWorkspace")
+        .mockRejectedValueOnce(limit);
+      vi.spyOn(endpointRepository, "updateForWorkspace")
+        .mockRejectedValueOnce(limit);
+
+      const path = workspaceEndpointsPath(workspaceAId);
+      const responses = [
+        await request(app)
+          .post(path)
+          .set("Cookie", ownerACookie)
+          .send({ name: "Limit", url: "https://limit.example.com/" }),
+        await request(app)
+          .patch(`${path}/${endpointAId}`)
+          .set("Cookie", ownerACookie)
+          .send({ enabled: true })
+      ];
+
+      for (const response of responses) {
+        expect(response.status).toBe(409);
+        expect(response.body).toEqual({ error: "endpoint_limit_reached" });
+      }
+    });
 
     it(
       "rejects a member attempting to update an endpoint",

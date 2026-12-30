@@ -46,6 +46,7 @@ import {
   createWorkspacesRouter
 } from "./routes/workspaces.js";
 
+import { createWebAppRouter } from "./web-app.js";
 import {
   createGithubAppRouter,
   type GithubAppRouterDependencies
@@ -74,6 +75,9 @@ export interface AppDependencies {
   githubApp?: Omit<GithubAppRouterDependencies, "auth">;
 
   readinessCheck?: () => Promise<void>;
+
+  // Folder of the built web app. In development, Vite serves it instead.
+  webAppFolder?: string;
 }
 
 // -----------------------------------------------------------------------------
@@ -271,6 +275,14 @@ if (
           : {})
       })
     );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Web app
+  // ---------------------------------------------------------------------------
+
+  if (dependencies.webAppFolder) {
+    app.use(createWebAppRouter(dependencies.webAppFolder));
   }
 
   // ---------------------------------------------------------------------------

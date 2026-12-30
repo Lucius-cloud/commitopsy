@@ -25,6 +25,21 @@ describe("application configuration", () => {
     expect(config.GITHUB_APP_OAUTH_CALLBACK_URL).toBeUndefined();
   });
 
+  it("needs both settings for incident emails, or neither", () => {
+    const RESEND_API_KEY = "test-key";
+    const ALERT_EMAIL_FROM = "Commitopsy <alerts@example.com>";
+
+    expect(
+      loadConfig({ ...validBaseConfig, RESEND_API_KEY, ALERT_EMAIL_FROM })
+    ).toMatchObject({ RESEND_API_KEY, ALERT_EMAIL_FROM });
+    expect(() => loadConfig({ ...validBaseConfig, RESEND_API_KEY })).toThrow(
+      "ALERT_EMAIL_FROM"
+    );
+    expect(() => loadConfig({ ...validBaseConfig, ALERT_EMAIL_FROM })).toThrow(
+      "RESEND_API_KEY"
+    );
+  });
+
   it("accepts a complete GitHub App configuration", () => {
     const config = loadConfig({
       ...validBaseConfig,
