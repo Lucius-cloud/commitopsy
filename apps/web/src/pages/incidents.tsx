@@ -170,7 +170,7 @@ function LedgerRow({
         params={{ workspaceId, incidentId: String(id) }}
         className="-mx-4 grid items-center gap-x-10 gap-y-4 rounded-lg px-4 py-6 hover:bg-hover md:grid-cols-[13rem_minmax(0,1fr)_minmax(0,1.2fr)] md:py-8"
       >
-        <span className="text-title font-semibold">
+        <span className="poster text-title">
           {open ? (
             <span className="text-fail">Still failing</span>
           ) : length === null ? (

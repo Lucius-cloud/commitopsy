@@ -23,7 +23,8 @@ const navLinkClass =
   "flex min-h-11 items-center rounded-lg px-1.5 text-sm font-medium text-ink-soft " +
   "min-[375px]:px-2.5 min-[375px]:text-base " +
   "transition-colors duration-150 hover:text-ink sm:px-4 lg:min-h-10 " +
-  "aria-[current=page]:bg-ink aria-[current=page]:text-surface";
+  // The highlighter from the receipts.
+  "aria-[current=page]:bg-marker aria-[current=page]:text-print";
 
 export function Shell({
   me,

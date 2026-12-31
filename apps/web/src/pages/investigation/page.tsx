@@ -12,13 +12,10 @@ import { PageTitle, panelClass, panelInset, Section } from "../../ui/page";
 import { dateTime, duration, timeZone } from "../../ui/time";
 import { Landscape } from "../landscape";
 import { EvidenceDetails } from "./details";
-import {
-  associatedKeys,
-  buildRows,
-  limitRows,
-  sourceAtFailure
-} from "./model";
+import { associatedKeys, buildRows, limitRows, sourceAtFailure } from "./model";
+import { IncidentReceipt } from "./incident-receipt";
 import { incidentPicture } from "./picture";
+import { incidentReceipt } from "./receipt";
 import { HEALTH_KEY, Trail, TrailKey } from "./trail";
 import {
   describeExclusion,
@@ -147,6 +144,11 @@ function Report({
     [investigation, rows, associated, loadedAt]
   );
 
+  const bill = useMemo(
+    () => incidentReceipt(investigation, rows, loadedAt),
+    [investigation, rows, loadedAt]
+  );
+
   const failing = incident.status === "open";
   const lasted =
     (incident.recoveredAt ? Date.parse(incident.recoveredAt) : loadedAt) -
@@ -207,72 +209,81 @@ function Report({
         </header>
       </Landscape>
 
-      <dl className="grid gap-x-10 gap-y-8 py-12 sm:grid-cols-2 md:py-16 lg:grid-cols-4">
-        {findings.map(([name, finding]) => (
-          <div key={name}>
-            <dt className="text-sm text-ink-soft">{name}</dt>
-            <dd>
-              <p
-                className={
-                  name === "Cause"
-                    ? "stamp mt-2 inline-block rounded-md border-[3px] border-fail px-3 py-1 text-xl font-semibold text-fail"
-                    : "mt-1 text-xl font-semibold"
-                }
-              >
-                {finding.strength}
+      <div className="grid gap-x-12 gap-y-14 pt-12 md:pt-16 xl:grid-cols-[minmax(0,1fr)_22rem]">
+        <div className="min-w-0">
+          <dl className="grid gap-x-10 gap-y-8 pb-12 sm:grid-cols-2 md:pb-14">
+            {findings.map(([name, finding]) => (
+              <div key={name}>
+                <dt className="text-sm text-ink-soft">{name}</dt>
+                <dd>
+                  <p
+                    className={
+                      name === "Cause"
+                        ? "stamp mt-2 inline-block rounded-md border-[3px] border-fail px-3 py-1 text-xl font-semibold text-fail"
+                        : "mt-1 text-xl font-semibold"
+                    }
+                  >
+                    {finding.strength}
+                  </p>
+                  <p className="mt-2 text-ink-soft">{finding.text}</p>
+                </dd>
+              </div>
+            ))}
+          </dl>
+
+          <div className={panelClass}>
+            <section
+              aria-labelledby="trail-title"
+              className={`${panelInset} py-6`}
+            >
+              <h2 id="trail-title" className="text-xl font-semibold">
+                The trail
+              </h2>
+              <p className="mt-1 mb-6 max-w-2xl text-ink-soft">
+                The {duration(workflowEvidence.correlationWindowMs)} before the
+                first failure, and what followed. Select a line to see its
+                evidence.
               </p>
-              <p className="mt-2 text-ink-soft">{finding.text}</p>
-            </dd>
+              <Trail
+                investigation={investigation}
+                rows={shown}
+                associated={associated}
+                now={loadedAt}
+                selected={selected}
+                onSelect={(key) => {
+                  onSelect(key);
+                  details.current?.scrollIntoView?.({ block: "nearest" });
+                }}
+              />
+              {rows.length === 0 ? (
+                <p className="mt-4">
+                  No workflow runs or deployments were recorded for this period.
+                </p>
+              ) : (
+                <TrailKey />
+              )}
+              {shown.length < rows.length ? (
+                <Button className="mt-4" onClick={() => setShowAll(true)}>
+                  Show {rows.length - shown.length} earlier
+                </Button>
+              ) : null}
+            </section>
+
+            <section
+              id="evidence-details"
+              ref={details}
+              aria-label="Selected evidence"
+              className={`${panelInset} scroll-my-4 border-t border-line py-6`}
+            >
+              <EvidenceDetails
+                key={selected}
+                row={selectedRow ?? null}
+                investigation={investigation}
+              />
+            </section>
           </div>
-        ))}
-      </dl>
-
-      <div className={panelClass}>
-        <section aria-labelledby="trail-title" className={`${panelInset} py-6`}>
-          <h2 id="trail-title" className="text-xl font-semibold">
-            The trail
-          </h2>
-          <p className="mt-1 mb-6 max-w-2xl text-ink-soft">
-            The {duration(workflowEvidence.correlationWindowMs)} before the first
-            failure, and what followed. Select a line to see its evidence.
-          </p>
-          <Trail
-            investigation={investigation}
-            rows={shown}
-            associated={associated}
-            now={loadedAt}
-            selected={selected}
-            onSelect={(key) => {
-              onSelect(key);
-              details.current?.scrollIntoView?.({ block: "nearest" });
-            }}
-          />
-          {rows.length === 0 ? (
-            <p className="mt-4">
-              No workflow runs or deployments were recorded for this period.
-            </p>
-          ) : (
-            <TrailKey />
-          )}
-          {shown.length < rows.length ? (
-            <Button className="mt-4" onClick={() => setShowAll(true)}>
-              Show {rows.length - shown.length} earlier
-            </Button>
-          ) : null}
-        </section>
-
-        <section
-          id="evidence-details"
-          ref={details}
-          aria-label="Selected evidence"
-          className={`${panelInset} scroll-my-4 border-t border-line py-6`}
-        >
-          <EvidenceDetails
-            key={selected}
-            row={selectedRow ?? null}
-            investigation={investigation}
-          />
-        </section>
+        </div>
+        <IncidentReceipt lines={bill} />
       </div>
 
       <div className="mt-14">

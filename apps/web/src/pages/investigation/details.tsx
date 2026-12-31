@@ -45,7 +45,7 @@ export function EvidenceDetails({
             className={row ? "h-18 w-full" : "size-16"}
           />
         </span>
-        <p className="max-w-xl text-xl font-semibold text-balance">
+        <p className="max-w-xl font-hand text-[2.125rem] leading-[1.05] text-balance">
           <Words>{`“${says}”`}</Words>
         </p>
       </div>
@@ -72,7 +72,7 @@ function RunDetails({ row: { run, start, end } }: { row: RunRow }) {
     <>
       <Heading>{run.workflowName ?? "Workflow run"}</Heading>
       <Notes notes={notes.map(describeRunNote)} />
-      <Facts>
+      <Facts beside>
         <Fact name="Repository">{run.repositoryFullName}</Fact>
         <Fact name="Started">{dateTime(start)}</Fact>
         <Fact name="Took">
@@ -113,7 +113,7 @@ function DeploymentDetails({ row }: { row: DeploymentRow }) {
       <Heading>
         {row.environment ? `Deployment to ${row.environment}` : "Deployment"}
       </Heading>
-      <Facts>
+      <Facts beside>
         <Fact name="Repository">{row.repositoryFullName}</Fact>
         <Fact name="Created">
           {row.createdAt ? dateTime(row.createdAt) : "Not recorded"}

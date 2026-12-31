@@ -74,14 +74,27 @@ const worstCase = replies({
 
 // Long names, unclear evidence, and a run that never reported its end.
 const unclear = investigation({
-  correlation: { outcome: "ambiguous", reason: "multiple_successful_deployments", deploymentIds: ["7001", "7002"] }
+  correlation: {
+    outcome: "ambiguous",
+    reason: "multiple_successful_deployments",
+    deploymentIds: ["7001", "7002"]
+  }
 });
-unclear.endpoint.name = "payments-reconciliation-settlement-export-production-eu-central-1.internal";
-Object.assign(unclear.incident, { status: "open", recoveredAt: null, resolvedAt: null });
+unclear.endpoint.name =
+  "payments-reconciliation-settlement-export-production-eu-central-1.internal";
+Object.assign(unclear.incident, {
+  status: "open",
+  recoveredAt: null,
+  resolvedAt: null
+});
 Object.assign(unclear.workflowEvidence, {
   association: { outcome: "ambiguous", reason: "multiple_eligible_runs" },
   excluded: [
-    { evidence: "workflow_run", reason: "unverified_provenance", eventCount: 1204 }
+    {
+      evidence: "workflow_run",
+      reason: "unverified_provenance",
+      eventCount: 1204
+    }
   ],
   runs: [
     run({
@@ -98,7 +111,11 @@ Object.assign(unclear.workflowEvidence, {
       conclusionAtIncident: null,
       conflicts: ["conflicting_conclusion"],
       deployments: [
-        linkedDeployment({ deploymentId: "7002", basis: "same_commit", createdAt: at(-2) })
+        linkedDeployment({
+          deploymentId: "7002",
+          basis: "same_commit",
+          createdAt: at(-2)
+        })
       ]
     })
   ]
@@ -124,11 +141,15 @@ const manyRepositories = [
       })
     )
   }),
-  installation({ installationId: "43", accountLogin: "fabrikam", status: "suspended" })
+  installation({
+    installationId: "43",
+    accountLogin: "fabrikam",
+    status: "suspended"
+  })
 ];
 
 const screens: Array<[string, string, Replies, string]> = [
-  ["landing page", "/", signedOut, "Rewind the outage"],
+  ["landing page", "/", signedOut, "We kept the receipts"],
   ["sign-in", "/sign-in?expired=true", signedOut, "Sign in"],
   [
     "empty workspace",
@@ -229,9 +250,15 @@ const screens: Array<[string, string, Replies, string]> = [
     `/w/${WORKSPACE_ID}/github`,
     replies({
       ...worstCase,
-      [`GET ${base}/github-app/repositories`]: [200, { installations: manyRepositories }],
+      [`GET ${base}/github-app/repositories`]: [
+        200,
+        { installations: manyRepositories }
+      ],
       [`GET ${base}/endpoints`]: [200, { endpoints: [longEndpoint] }],
-      [`GET ${ENDPOINT}/deployment-sources`]: [200, { deploymentSources: [source()] }]
+      [`GET ${ENDPOINT}/deployment-sources`]: [
+        200,
+        { deploymentSources: [source()] }
+      ]
     }),
     "GitHub"
   ],
@@ -249,17 +276,23 @@ for (const [name, path, api, heading] of screens) {
       await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
       await stub(page, api);
       await page.goto(path);
-      await expect(page.getByRole("heading", { level: 1 })).toContainText(heading);
+      await expect(page.getByRole("heading", { level: 1 })).toContainText(
+        heading
+      );
 
       const { violations } = await new AxeBuilder({ page }).analyze();
-      expect(violations.map(({ id, nodes }) => [id, nodes[0]?.html])).toEqual([]);
+      expect(violations.map(({ id, nodes }) => [id, nodes[0]?.html])).toEqual(
+        []
+      );
     });
   }
 
   test(`${name} fits every width`, async ({ page }) => {
     await stub(page, api);
     await page.goto(path);
-    await expect(page.getByRole("heading", { level: 1 })).toContainText(heading);
+    await expect(page.getByRole("heading", { level: 1 })).toContainText(
+      heading
+    );
 
     for (const width of [320, 768, 1440]) {
       await page.setViewportSize({ width, height: 800 });
@@ -288,7 +321,9 @@ test("a source can be chosen by keyboard on a phone", async ({ page }) => {
   ).toBeVisible();
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("Enter");
-  await expect(dialog.getByLabel("Repository")).toHaveValue("northwind/checkout");
+  await expect(dialog.getByLabel("Repository")).toHaveValue(
+    "northwind/checkout"
+  );
   await expect(dialog.getByLabel("Production workflow")).toBeEnabled();
   await dialog.getByRole("button", { name: "Save source" }).click();
   await expect(dialog.getByText("Choose a workflow.")).toBeVisible();
@@ -309,7 +344,9 @@ test("a source can be chosen by keyboard on a phone", async ({ page }) => {
   await expect(choose).toBeFocused();
 });
 
-test("the trail keeps labels clear of its marks on a phone", async ({ page }) => {
+test("the trail keeps labels clear of its marks on a phone", async ({
+  page
+}) => {
   await page.setViewportSize({ width: 320, height: 800 });
   await page.emulateMedia({ reducedMotion: "reduce" });
   await stub(
@@ -333,7 +370,9 @@ test("menus work by keyboard and the theme survives a reload", async ({
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
 
   await page.keyboard.press("Tab");
-  await expect(page.getByRole("link", { name: "Skip to content" })).toBeFocused();
+  await expect(
+    page.getByRole("link", { name: "Skip to content" })
+  ).toBeFocused();
 
   const account = page.getByRole("button", { name: /Account and theme/ });
   await account.focus();
@@ -367,7 +406,7 @@ test("an unreachable API can be retried", async ({ page }) => {
   await expect(page.getByText("Connected to northwind")).toBeVisible();
 });
 
-test("the outage rewinds while scrolling and stays readable", async ({
+test("the receipt is read while scrolling and stays readable", async ({
   page
 }) => {
   const errors: string[] = [];
@@ -384,7 +423,7 @@ test("the outage rewinds while scrolling and stays readable", async ({
   });
   await expect(ending.locator("..")).toHaveCSS("opacity", "0");
   await page.evaluate(() =>
-    window.scrollTo({ top: window.innerHeight * 4.9, behavior: "instant" })
+    window.scrollTo({ top: window.innerHeight * 5.1, behavior: "instant" })
   );
   await expect(ending.locator("..")).toHaveCSS("opacity", "1");
   await expect(ending).toBeInViewport();
@@ -401,40 +440,78 @@ test("the outage rewinds while scrolling and stays readable", async ({
   expect(errors).toEqual([]);
 });
 
-test("the outage can be rewound by keyboard", async ({ page }) => {
+test("a receipt is torn off, printed again, and then rests", async ({
+  page
+}) => {
+  test.skip(await drawsInSoftware(page), "There is no graphics card");
+  const errors: string[] = [];
+  page.on("pageerror", ({ message }) => errors.push(message));
+  await countFrames(page);
   await stub(page, signedOut);
   await page.goto("/");
-  const player = page.getByRole("slider", { name: "Rewind the outage" });
-  await expect(player).toHaveAttribute(
-    "aria-valuetext",
-    "7 min after the first failure"
-  );
+  await expect(page.locator("canvas")).toHaveCSS("opacity", "1", {
+    timeout: 20_000
+  });
+  await expectRest(page);
+  const before = await framesOf(page);
 
-  await player.focus();
-  for (let press = 0; press < 20; press += 1) {
-    await page.keyboard.press("ArrowLeft");
-    await expect(player).toHaveValue(String(6.5 - press * 0.5));
-  }
-  await expect(player).toHaveAttribute(
-    "aria-valuetext",
-    "3 min before the first failure"
-  );
-  await expect(
-    page.getByRole("heading", { name: "A deployment had just finished." }).locator("..")
-  ).toHaveCSS("opacity", "1");
+  await page.getByRole("button", { name: "Tear it off" }).click();
+  await page.waitForTimeout(500);
+  expect(await framesOf(page)).toBeGreaterThan(before + 5);
+  await expectRest(page);
+  expect(errors).toEqual([]);
 });
 
-test("the first button fits on a small phone", async ({ page }) => {
-  await page.setViewportSize({ width: 375, height: 620 });
+test("without 3D the receipt lies flat on the page", async ({ page }) => {
+  await page.addInitScript(() => {
+    Reflect.deleteProperty(window, "WebGL2RenderingContext");
+  });
   await stub(page, signedOut);
   await page.goto("/");
-  await expect(
+  await expect(page.locator("canvas")).toHaveCount(0);
+  await expect(page.getByText("No refunds on Friday deploys")).toBeVisible();
+});
+
+test("an incident's receipt can be copied as text", async ({
+  page,
+  context
+}) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await stub(
+    page,
+    replies({ [INVESTIGATION]: [200, { investigation: investigation() }] })
+  );
+  await page.goto(investigationPath);
+  await page.getByRole("button", { name: "Copy as text" }).click();
+  await expect(page.getByText("Receipt copied")).toBeVisible();
+  const text = await page.evaluate(() => navigator.clipboard.readText());
+  expect(text).toMatch(/Cause +not established/);
+});
+
+for (const [width, height] of [
+  [320, 640],
+  [375, 620],
+  [390, 700]
+] as const) {
+  test(`the first button is clear of the printer at ${width} by ${height}`, async ({
     page
+  }) => {
+    await page.setViewportSize({ width, height });
+    await stub(page, signedOut);
+    await page.goto("/");
+    const button = page
       .getByRole("main")
       .getByRole("button", { name: "Sign in with GitHub" })
-      .first()
-  ).toBeInViewport({ ratio: 1 });
-});
+      .first();
+    await expect(button).toBeInViewport({ ratio: 1 });
+
+    const canvas = page.locator("canvas");
+    // Without a graphics card there may be no printer to be clear of.
+    if ((await canvas.count()) === 0) return;
+    const { y, height: tall } = (await button.boundingBox())!;
+    expect((await canvas.boundingBox())!.y).toBeGreaterThanOrEqual(y + tall);
+  });
+}
 
 const countFrames = (page: Page) =>
   page.addInitScript(() => {
@@ -447,15 +524,15 @@ const countFrames = (page: Page) =>
     };
   });
 
+const framesOf = (page: Page) =>
+  page.evaluate(() => Number(document.documentElement.dataset.frames));
+
 /** An open tab must not keep the graphics card busy. */
 const expectRest = async (page: Page) => {
-  const frames = () =>
-    page.evaluate(() => document.documentElement.dataset.frames);
-
   await expect(async () => {
-    const before = await frames();
+    const before = await framesOf(page);
     await page.waitForTimeout(400);
-    expect(await frames()).toBe(before);
+    expect(await framesOf(page)).toBe(before);
   }).toPass({ timeout: 25_000 });
 };
 
@@ -515,22 +592,29 @@ test("a suspect can be questioned and accused on a phone", async ({ page }) => {
   expect(violations.map(({ id, nodes }) => [id, nodes[0]?.html])).toEqual([]);
 });
 
+/** Without a graphics card, the ground is a still picture on purpose. */
+const drawsInSoftware = (page: Page) =>
+  page.evaluate(() => {
+    const context = document.createElement("canvas").getContext("webgl2");
+    const details = context?.getExtension("WEBGL_debug_renderer_info");
+    return /swiftshader|llvmpipe|softpipe|basic render/i.test(
+      String(details && context?.getParameter(details.UNMASKED_RENDERER_WEBGL))
+    );
+  });
+
 test("a click on the ground makes a wave that ends", async ({ page }) => {
+  test.skip(await drawsInSoftware(page), "There is no graphics card");
   await countFrames(page);
-  await stub(page, signedOut);
+  await stub(page, replies());
   await page.goto("/");
   await expect(page.locator("canvas")).toHaveCSS("opacity", "1", {
     timeout: 20_000
   });
   await expectRest(page);
-  const before = await page.evaluate(() =>
-    Number(document.documentElement.dataset.frames)
-  );
+  const before = await framesOf(page);
 
   await page.mouse.click(400, 560);
   await page.waitForTimeout(500);
-  expect(
-    await page.evaluate(() => Number(document.documentElement.dataset.frames))
-  ).toBeGreaterThan(before + 5);
+  expect(await framesOf(page)).toBeGreaterThan(before + 5);
   await expectRest(page);
 });

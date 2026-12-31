@@ -1,6 +1,8 @@
 @import "tailwindcss";
-@import "@fontsource-variable/mona-sans";
+@import "@fontsource-variable/mona-sans/wdth.css";
 @import "@fontsource-variable/geist-mono";
+@import "@fontsource/departure-mono/latin.css";
+@import "@fontsource/reenie-beanie/latin.css";
 
 /* Tall enough for a scene and its text to share one screen. */
 @custom-variant tall (
@@ -12,45 +14,64 @@
  * - fail: an observed failure.
  * - trail: evidence.
  *
- * Everything else, buttons included, is ink on a neutral ground. Healthy and
+ * Everything else, buttons included, is ink on a neutral ground, or on paper.
+ * Yellow is a highlighter on paper, and the wall of the public pages. Healthy and
  * uncertain states stay neutral too. Certainty is shown by line style and
  * words, because an amber was indistinguishable from the red for people with
  * red-green colour blindness.
  */
-:root {
+:root,
+[data-theme="light"] {
   color-scheme: light;
-  --surface: #f5f6f7;
+  --surface: #f7f6f9;
   --raised: #ffffff;
-  --hover: #eceef0;
-  --line: #dee1e5;
-  --line-strong: #7a828b;
-  --ink: #14171a;
-  --ink-soft: #565d66;
-  --ink-hover: #33383e;
+  --hover: #eeecf2;
+  --line: #e1dee7;
+  --line-strong: #7f798a;
+  --ink: #1d1a24;
+  --ink-soft: #5b5566;
+  --ink-hover: #3b3547;
   --fail: #c8321f;
   --trail: #1a56db;
   --suspect: #1a56db;
-  --bystander: #8b949e;
-  --backdrop: rgb(20 23 26 / 0.4);
-  --shadow: 0 12px 32px rgb(20 23 26 / 0.12);
+  --bystander: #938c9e;
+  --backdrop: rgb(29 26 36 / 0.4);
+  --shadow: 0 12px 32px rgb(29 26 36 / 0.12);
 }
 
 [data-theme="dark"] {
   color-scheme: dark;
-  --surface: #0f1113;
-  --raised: #171a1d;
-  --hover: #202428;
-  --line: #2b3035;
-  --line-strong: #7b848d;
-  --ink: #f0f2f4;
-  --ink-soft: #a3abb3;
-  --ink-hover: #d3d8dd;
+  --surface: #16141b;
+  --raised: #1f1c26;
+  --hover: #292532;
+  --line: #37323f;
+  --line-strong: #857e91;
+  --ink: #f4f2f7;
+  --ink-soft: #afa8ba;
+  --ink-hover: #dad5e2;
   --fail: #ff7b66;
   --trail: #7fb0ff;
   --suspect: #2b6bf0;
-  --bystander: #5d6771;
+  --bystander: #655e71;
   --backdrop: rgb(0 0 0 / 0.6);
   --shadow: 0 12px 32px rgb(0 0 0 / 0.45);
+}
+
+/* The public pages hang their paper on a yellow wall, whatever the theme. */
+@utility wall {
+  color-scheme: light;
+  --surface: #ffcb2d;
+  --raised: #ffd95c;
+  --hover: #ffd95c;
+  --line: #1d1a24;
+  --line-strong: #1d1a24;
+  --ink: #1d1a24;
+  --ink-soft: #4b3a12;
+  --ink-hover: #3b3547;
+  --fail: #b3200f;
+  --trail: #1a3fb0;
+  background: var(--surface);
+  color: var(--ink);
 }
 
 @theme inline {
@@ -68,7 +89,13 @@
   --color-suspect: var(--suspect);
   --color-bystander: var(--bystander);
   --color-eye: #ffffff;
-  --color-pupil: #14171a;
+  --color-pupil: #1d1a24;
+  /* Paper and print look the same in any light. */
+  --color-paper: #fdfdfb;
+  --color-print: #211f26;
+  --color-marker: #ffd53d;
+  --color-stamp: #c91f19;
+  --color-wall: #ffcb2d;
   --color-backdrop: var(--backdrop);
   --shadow-float: var(--shadow);
 }
@@ -78,6 +105,9 @@
   --font-sans: "Mona Sans Variable", system-ui, sans-serif;
   /* Only for commits, paths and URLs. */
   --font-mono: "Geist Mono Variable", ui-monospace, monospace;
+  /* What a till prints, and what somebody scribbles on it. */
+  --font-print: "Departure Mono", ui-monospace, monospace;
+  --font-hand: "Reenie Beanie", cursive;
 
   --text-sm: 0.875rem;
   --text-sm--line-height: 1.25rem;
@@ -97,6 +127,7 @@
   --text-hero: clamp(2.75rem, 1.9rem + 3.6vw, 4.75rem);
   --text-hero--line-height: 1.04;
   --text-hero--letter-spacing: -0.035em;
+  --text-poster: clamp(3.25rem, 1.9rem + 4.8vw, 6.25rem);
 
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
 }
@@ -112,6 +143,11 @@
   :focus-visible {
     outline: 2px solid var(--trail);
     outline-offset: 2px;
+  }
+
+  ::selection {
+    background: #ffd53d;
+    color: #1d1a24;
   }
 
   h1,
@@ -249,4 +285,47 @@
 @utility lamp {
   background: linear-gradient(rgb(255 255 255 / 0.2), rgb(255 255 255 / 0.05));
   clip-path: polygon(38% 0, 62% 0, 100% 100%, 0 100%);
+}
+
+/* Headlines like a price in a shop window: narrow, heavy and close together. */
+@utility poster {
+  font-stretch: 75%;
+  font-weight: 800;
+  line-height: 0.94;
+  letter-spacing: -0.015em;
+  word-spacing: 0.02em;
+}
+
+/* Torn off on a serrated edge. */
+@utility torn {
+  mask: conic-gradient(
+      from -45deg at bottom,
+      transparent,
+      #000 1deg 89deg,
+      transparent 90deg
+    )
+    50% / 0.75em 100% repeat-x;
+}
+
+/* A shadow that follows the torn edge, which a box shadow can't. */
+@utility paper-shadow {
+  filter: drop-shadow(0 1px 1px rgb(29 26 36 / 0.16))
+    drop-shadow(0 14px 18px rgb(29 26 36 / 0.16));
+}
+
+/* Paper coming out of a printer, a line at a time. */
+@utility feed {
+  @media (prefers-reduced-motion: no-preference) {
+    animation: feed 700ms steps(14, end) backwards;
+  }
+}
+
+@keyframes feed {
+  from {
+    clip-path: inset(0 -10% 100% -10%);
+    transform: translateY(-1.5rem);
+  }
+  to {
+    clip-path: inset(0 -10% -10% -10%);
+  }
 }

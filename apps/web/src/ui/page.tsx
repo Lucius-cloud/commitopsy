@@ -54,8 +54,8 @@ export function PageTitle({ children }: { children: string }) {
   return (
     <h1
       className={clsx(
-        "font-semibold wrap-anywhere",
-        children.length > 32 ? "text-title" : "text-display"
+        "poster wrap-anywhere",
+        children.length > 48 ? "text-display" : "text-hero"
       )}
     >
       {children}

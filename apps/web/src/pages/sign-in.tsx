@@ -5,6 +5,7 @@ import { useSignIn } from "../auth/use-sign-in";
 import { Button } from "../ui/button";
 import { GitHubMark } from "../ui/github-mark";
 import { Logo } from "../ui/logo";
+import { Barcode } from "../paper/receipt";
 
 /**
  * Only for people on their way somewhere: a link into a workspace, a session
@@ -31,24 +32,39 @@ export function SignInPage({
         : "Use the GitHub account you work with.";
 
   return (
-    <main className="mx-auto flex min-h-dvh max-w-sm flex-col justify-center px-4 pt-8 pb-[14vh]">
+    <main className="wall min-h-dvh px-4">
       <title>Sign in – Commitopsy</title>
-      <Link to="/" className="self-start rounded">
-        <Logo />
-      </Link>
-      <h1 className="mt-10 text-title font-semibold">Sign in</h1>
-      <p role="status" className="mt-2 text-ink-soft">
-        {notice}
-      </p>
-      <Button
-        variant="primary"
-        className="mt-8 md:min-h-12"
-        pending={signIn.leaving}
-        onClick={() => signIn.mutate()}
-      >
-        <GitHubMark />
-        {signIn.leaving ? "Opening GitHub…" : "Sign in with GitHub"}
-      </Button>
+      {/* A slip of paper that hangs from the top of the screen. */}
+      <div data-theme="light" className="feed paper-shadow mx-auto max-w-sm">
+        <div className="torn flex flex-col bg-paper px-6 pt-[14vh] pb-12 text-ink md:px-8">
+          <Link to="/" className="self-center rounded">
+            <Logo />
+          </Link>
+          <Cut />
+          <h1 className="poster text-hero">Sign in</h1>
+          <p role="status" className="mt-4 font-print">
+            {notice}
+          </p>
+          <Button
+            variant="primary"
+            className="mt-8 md:min-h-12"
+            pending={signIn.leaving}
+            onClick={() => signIn.mutate()}
+          >
+            <GitHubMark />
+            {signIn.leaving ? "Opening GitHub…" : "Sign in with GitHub"}
+          </Button>
+          <Cut />
+          <Barcode value="C0DE" className="h-14 w-full" />
+          <p className="mt-4 text-center font-print text-sm text-balance">
+            No password. One less thing to leak.
+          </p>
+        </div>
+      </div>
     </main>
   );
 }
+
+const Cut = () => (
+  <div aria-hidden className="my-7 border-t-2 border-dashed border-ink/50" />
+);

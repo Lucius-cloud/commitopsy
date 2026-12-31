@@ -4,7 +4,7 @@
 
 Commitopsy checks your web addresses, and records deployments, workflow runs and pushes from GitHub. When an address stops answering, it shows what was deployed in the fifteen minutes before, with the evidence for every link.
 
-![The landing page: a 3D landscape of health checks with an outage glowing red](docs/images/landing.png)
+![The landing page: a printed receipt of an outage hanging from a till printer on a yellow wall](docs/images/landing.png)
 
 ## Why it exists
 
@@ -12,7 +12,7 @@ An uptime monitor tells you *that* something broke. GitHub tells you *what* chan
 
 Commitopsy does that, and it is strict about what it claims. "Deployed three minutes earlier" is timing, not proof, so every investigation says **Cause: Not established**. When evidence is missing or two deployments fit equally well, it says that too.
 
-![An investigation: two deployments in blue, then the first failure in red](docs/images/incident.png)
+![An investigation: the findings, the trail of the deployment, and the incident printed as a receipt](docs/images/incident.png)
 
 *The pictures show sample data.*
 
@@ -22,7 +22,7 @@ Commitopsy does that, and it is strict about what it claims. "Deployed three min
 2. **Record.** A GitHub App sends signed webhooks for pushes, workflow runs and deployments. Only repositories you connected are stored.
 3. **Link.** You say which repository, workflow and environment deploy an endpoint.
 4. **Compare.** For an incident, Commitopsy looks for successful deployments to that environment in the 15 minutes before the first failure, and for the workflow runs behind them.
-5. **Show.** You get a timeline you can rewind, the suspects, and how each one is linked: named by GitHub, the same commit only, or not recorded.
+5. **Show.** You get a timeline you can rewind, the suspects, and how each one is linked: named by GitHub, the same commit only, or not recorded. The incident is also itemised as a receipt you can copy into a chat or a postmortem.
 
 Workspace owners can also get an email when an incident opens and when it closes.
 

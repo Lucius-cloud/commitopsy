@@ -49,21 +49,21 @@ export function Excuses() {
   }, [phase, playing, last, index]);
 
   return (
-    <div className="mb-3 flex min-h-11 items-center gap-2 text-xl text-ink-soft md:text-title">
+    <div className="mb-2 flex min-h-11 items-center gap-2 font-hand text-[clamp(1.5rem,8vw,2.25rem)] leading-none md:text-[2.75rem]">
       <p
         aria-live={playing ? "off" : "polite"}
         className={clsx(
           "relative whitespace-nowrap transition-[clip-path] ease-out",
           phase === "erased"
             ? "[clip-path:inset(0_100%_0_0)] duration-200"
-            : "[clip-path:inset(-10%_-2%)] duration-0"
+            : "[clip-path:inset(-20%_-3%)] duration-0"
         )}
       >
         <Words key={index}>{`“${EXCUSES[index]!}”`}</Words>
         <span
           aria-hidden
           className={clsx(
-            "absolute top-[56%] -right-1 -left-1 h-[3px] origin-left rounded-full bg-fail",
+            "absolute top-1/2 -right-1 -left-1 h-[3px] origin-left -rotate-1 rounded-full bg-fail",
             phase === "said"
               ? "scale-x-0"
               : "scale-x-100 transition-transform duration-300 ease-out"

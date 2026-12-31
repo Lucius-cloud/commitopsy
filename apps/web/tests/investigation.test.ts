@@ -9,6 +9,8 @@ import {
   limitRows,
   sourceAtFailure
 } from "../src/pages/investigation/model";
+import { toText } from "../src/paper/lines";
+import { incidentReceipt, offset } from "../src/pages/investigation/receipt";
 import {
   describeExclusion,
   describeGaps,
@@ -35,6 +37,36 @@ const withRuns = (runs: unknown[], over = {}) => {
 };
 
 const keys = (value: Investigation) => buildRows(value).map(({ key }) => key);
+
+describe("the receipt", () => {
+  const print = (value: Investigation, now = Date.parse(at(30))) =>
+    toText(incidentReceipt(value, buildRows(value), now));
+
+  it("lists what was recorded, with its time from the first failure", () => {
+    const text = print(
+      withRuns([run({ startedAt: at(-6), deployments: [linkedDeployment()] })])
+    );
+    expect(text).toMatch(/-06:00/);
+    expect(text).toMatch(/First failed check +00:00/);
+    expect(text).toMatch(/Cause +not established/);
+  });
+
+  it("says so when nothing was recorded, and never makes up a commit", () => {
+    const value = withRuns([], { deploymentStatuses: [] });
+    const lines = incidentReceipt(value, buildRows(value), Date.parse(at(30)));
+    expect(toText(lines)).toMatch(/Changes +none recorded/);
+    expect(lines.some(({ kind }) => kind === "bars")).toBe(false);
+  });
+
+  it.each([
+    [0, "00:00"],
+    [-180_000, "-03:00"],
+    [61_000, "+01:01"],
+    [-3_900_000, "-1:05:00"]
+  ])("prints %i ms as %s", (milliseconds, text) => {
+    expect(offset(milliseconds)).toBe(text);
+  });
+});
 
 describe("rows", () => {
   it("puts a deployment below the run it is linked to, whatever its time", () => {
@@ -142,9 +174,12 @@ describe("connectors", () => {
   it("draws nothing without a recorded creation time", () => {
     expect(
       connectors(
-        withRuns([run({ deployments: [linkedDeployment({ createdAt: null })] })], {
-          deploymentStatuses: []
-        })
+        withRuns(
+          [run({ deployments: [linkedDeployment({ createdAt: null })] })],
+          {
+            deploymentStatuses: []
+          }
+        )
       )
     ).toEqual([]);
   });
@@ -188,7 +223,9 @@ describe("wording", () => {
     const value = investigation();
     Object.assign(value.workflowEvidence, { association: { outcome } });
 
-    expect(all(parse(value))).not.toMatch(/caus|because of|broke|led to|due to/i);
+    expect(all(parse(value))).not.toMatch(
+      /caus|because of|broke|led to|due to/i
+    );
   });
 
   it("shows a reason it does not know yet instead of failing", () => {
@@ -205,12 +242,12 @@ describe("wording", () => {
   it("agrees in number", () => {
     const reason = "unverified_provenance";
 
-    expect(
-      describeExclusion({ evidence: "push", reason, eventCount: 1 })
-    ).toBe("1 push arrived without verified GitHub access.");
-    expect(
-      describeExclusion({ evidence: "push", reason, eventCount: 2 })
-    ).toBe("2 pushes arrived without verified GitHub access.");
+    expect(describeExclusion({ evidence: "push", reason, eventCount: 1 })).toBe(
+      "1 push arrived without verified GitHub access."
+    );
+    expect(describeExclusion({ evidence: "push", reason, eventCount: 2 })).toBe(
+      "2 pushes arrived without verified GitHub access."
+    );
   });
 });
 
@@ -232,7 +269,9 @@ describe("statements", () => {
   it("says how strongly a run is linked", () => {
     expect(says([run()])[0]).toContain("GitHub has the receipt");
     expect(
-      says([run({ deployments: [linkedDeployment({ basis: "same_commit" })] })])[0]
+      says([
+        run({ deployments: [linkedDeployment({ basis: "same_commit" })] })
+      ])[0]
     ).toContain("Same commit");
     expect(says([run({ deployments: [] })])[0]).toContain(
       "Nothing ties me to a deployment"

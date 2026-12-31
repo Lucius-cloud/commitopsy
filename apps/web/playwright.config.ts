@@ -5,15 +5,24 @@ const port = 4173;
 export default defineConfig({
   testDir: "e2e",
   fullyParallel: true,
+  // Names each failed test on the run's public page.
+  reporter: process.env.CI ? [["list"], ["github"]] : "list",
   forbidOnly: !!process.env.CI,
-  // Shared runners have no graphics card, so the 3D pages can be slow there.
+  // The 3D pages can be slow on shared runners.
   retries: process.env.CI ? 2 : 0,
   use: { baseURL: `http://localhost:${port}`, trace: process.env.CI ? "retain-on-failure" : "off" },
   projects: [
     {
       name: "chrome",
       // The installed Chrome, so no browser download is needed.
-      use: { ...devices["Desktop Chrome"], channel: "chrome" }
+      use: {
+        ...devices["Desktop Chrome"],
+        channel: "chrome",
+        // Shared runners can only draw 3D in software, which Chrome has to be told.
+        launchOptions: {
+          args: process.env.CI ? ["--enable-unsafe-swiftshader"] : []
+        }
+      }
     }
   ],
   // The API is stubbed in the browser, so only the built app is served.

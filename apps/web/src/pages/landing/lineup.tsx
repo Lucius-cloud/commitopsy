@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { Button, controlClass, secondaryClass } from "../../ui/button";
 import { Suspect, type SuspectKind } from "../../ui/suspect";
+import { Teeth } from "../../ui/teeth";
 import { speakingTime, Words } from "../../ui/words";
 
 interface Person {
@@ -111,10 +112,11 @@ export function Lineup() {
       aria-labelledby="suspects-title"
       // The lights are off in here, whatever the theme.
       data-theme="dark"
-      className="scroll-mt-16 overflow-clip border-y border-line bg-surface text-ink"
+      className="scroll-mt-16 overflow-clip bg-surface text-ink"
     >
+      <Teeth className="bg-wall" />
       <div className="mx-auto max-w-7xl px-4 py-20 md:px-8 md:py-28">
-        <h2 id="suspects-title" className="text-hero font-semibold">
+        <h2 id="suspects-title" className="poster text-poster">
           Who broke checkout?
         </h2>
         <p className="mt-5 max-w-xl text-lg text-pretty text-ink-soft">
@@ -122,7 +124,7 @@ export function Lineup() {
           taller they are, the later they arrived.
         </p>
 
-        <div className="mt-10 grid gap-x-16 gap-y-10 lg:grid-cols-[minmax(0,1fr)_22rem]">
+        <div className="mt-10 grid gap-x-16 gap-y-10 lg:grid-cols-[minmax(0,1fr)_23rem]">
           <div>
             <div className="relative h-88 border-b-2 border-ink-soft md:h-[28rem]">
               <div aria-hidden className="absolute inset-0">
@@ -230,24 +232,31 @@ export function Lineup() {
             className="grid min-h-88 scroll-my-6 content-start gap-y-6 lg:content-center"
           >
             {suspect ? (
-              <>
-                <div>
-                  <p className="text-ink-soft">{suspect.name}</p>
-                  <p className="mt-1 max-w-2xl text-title font-semibold text-balance">
-                    <Words key={chosen}>{`“${suspect.says}”`}</Words>
+              // Every answer is printed, so nobody can take it back.
+              <div
+                key={chosen}
+                data-theme="light"
+                className="feed paper-shadow"
+              >
+                <div className="torn bg-paper px-6 pt-7 pb-10 text-ink">
+                  <p className="text-center font-print text-lg">
+                    {suspect.name}
                   </p>
-                  <p className="mt-4 max-w-xl text-lg text-ink-soft">
-                    <span className="font-medium text-ink">On record:</span>{" "}
-                    {suspect.record}
+                  <Cut />
+                  <p className="font-hand text-[2.125rem] leading-[1.05] text-balance">
+                    <Words>{`“${suspect.says}”`}</Words>
                   </p>
-                </div>
-                <div>
+                  <Cut />
+                  <p className="font-print text-sm">
+                    <span className="block">On record:</span> {suspect.record}
+                  </p>
+                  <Cut />
                   {accused ? (
                     <>
-                      <p className="stamp inline-block rounded-md border-[3px] border-fail px-4 py-2 text-xl font-semibold text-fail">
+                      <p className="stamp mt-1 inline-block rounded-md border-[3px] border-stamp px-3 py-1 text-xl font-semibold text-stamp">
                         Not established
                       </p>
-                      <p className="mt-5 text-lg">{suspect.accused}</p>
+                      <p className="mt-4">{suspect.accused}</p>
                       <p className="mt-2 text-ink-soft">
                         Commitopsy hands you the evidence. The verdict stays
                         yours.
@@ -257,11 +266,12 @@ export function Lineup() {
                     <>
                       <Button
                         variant="primary"
+                        className="w-full"
                         onClick={() => setAccused(true)}
                       >
                         Accuse {suspect.name}
                       </Button>
-                      <p className="mt-3 text-ink-soft">
+                      <p className="mt-3 text-center text-ink-soft">
                         {questioned.length === SUSPECTS.length
                           ? "That’s everyone. Go on, pick one."
                           : `Questioned ${questioned.length} of ${SUSPECTS.length}`}
@@ -269,9 +279,9 @@ export function Lineup() {
                     </>
                   )}
                 </div>
-              </>
+              </div>
             ) : (
-              <p className="max-w-xl text-title font-semibold text-balance text-ink-soft">
+              <p className="max-w-xl font-hand text-[2.25rem] leading-[1.05] text-balance">
                 Pick a suspect. They’ve been told to say nothing, and none of
                 them will manage it.
               </p>
@@ -285,6 +295,10 @@ export function Lineup() {
     </section>
   );
 }
+
+const Cut = () => (
+  <div aria-hidden className="my-4 border-t-2 border-dashed border-ink/50" />
+);
 
 /** True once an element has come into view. */
 function useArrival(target: { current: HTMLElement | null }) {

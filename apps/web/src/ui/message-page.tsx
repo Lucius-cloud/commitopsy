@@ -18,7 +18,7 @@ export function MessagePage({
   const content = (
     <div className="max-w-xl py-16 md:py-24">
       <title>{`${title} – Commitopsy`}</title>
-      <h1 className="text-title font-semibold">{title}</h1>
+      <h1 className="poster text-display">{title}</h1>
       <div className="mt-4 text-lg text-ink-soft">{children}</div>
       {action ? <div className="mt-8 flex flex-wrap gap-3">{action}</div> : null}
     </div>

@@ -2,6 +2,7 @@ import { useState } from "react";
 
 import type { Investigation } from "../../api/contracts";
 import { EvidenceDetails } from "../investigation/details";
+import { Teeth } from "../../ui/teeth";
 import { associatedKeys, buildRows } from "../investigation/model";
 import { HEALTH_KEY, Trail, TrailKey } from "../investigation/trail";
 import {
@@ -10,7 +11,7 @@ import {
   workflowFinding
 } from "../investigation/wording";
 
-const FAILURE = new Date(2026, 10, 17, 14, 2, 11).getTime();
+const FAILURE = new Date(2026, 10, 13, 16, 52, 11).getTime();
 const at = (minutes: number) =>
   new Date(FAILURE + minutes * 60_000).toISOString();
 
@@ -150,53 +151,53 @@ export function Example() {
     <section
       id="example"
       aria-labelledby="example-title"
-      className="mx-auto max-w-7xl scroll-mt-16 px-4 pt-24 md:px-8 md:pt-32"
+      className="scroll-mt-16"
     >
-      <h2
-        id="example-title"
-        className="max-w-2xl text-display font-semibold"
-      >
-        The case file
-      </h2>
-      <p className="mt-4 max-w-xl text-lg text-pretty text-ink-soft">
-        The same made-up outage, on the page you get for a real one. Select a
-        line to see its evidence.
-      </p>
+      <Teeth className="bg-[#16141b]" />
+      <div className="mx-auto max-w-7xl px-4 pt-20 md:px-8 md:pt-28">
+        <h2 id="example-title" className="poster text-hero">
+          The case file
+        </h2>
+        <p className="mt-4 max-w-xl text-lg text-pretty text-ink-soft">
+          The same made-up outage, on the page you get for a real one. Select a
+          line to see its evidence.
+        </p>
 
-      <div className="mt-12 overflow-hidden rounded-xl border border-line bg-raised [--trail-ground:var(--raised)]">
-        <dl className="grid gap-x-8 gap-y-6 p-5 md:grid-cols-3 md:p-8">
-          {FINDINGS.map(({ name, strength, text }) => (
-            <div key={name}>
-              <dt className="text-sm text-ink-soft">{name}</dt>
-              <dd>
-                <p className="text-lg font-semibold">{strength}</p>
-                <p className="mt-1 text-ink-soft">{text}</p>
-              </dd>
-            </div>
-          ))}
-        </dl>
-        <div className="px-3 pb-6 md:px-8">
-          <Trail
-            investigation={EXAMPLE}
-            rows={ROWS}
-            associated={ASSOCIATED}
-            now={FAILURE}
-            selected={selected}
-            onSelect={setSelected}
-          />
-          <TrailKey />
+        <div className="mt-12 overflow-hidden rounded-xl border border-line bg-raised [--trail-ground:var(--raised)]">
+          <dl className="grid gap-x-8 gap-y-6 p-5 md:grid-cols-3 md:p-8">
+            {FINDINGS.map(({ name, strength, text }) => (
+              <div key={name}>
+                <dt className="text-sm text-ink-soft">{name}</dt>
+                <dd>
+                  <p className="text-lg font-semibold">{strength}</p>
+                  <p className="mt-1 text-ink-soft">{text}</p>
+                </dd>
+              </div>
+            ))}
+          </dl>
+          <div className="px-3 pb-6 md:px-8">
+            <Trail
+              investigation={EXAMPLE}
+              rows={ROWS}
+              associated={ASSOCIATED}
+              now={FAILURE}
+              selected={selected}
+              onSelect={setSelected}
+            />
+            <TrailKey />
+          </div>
+          <section
+            id="evidence-details"
+            aria-label="Selected evidence"
+            className="border-t border-line p-5 md:p-8"
+          >
+            <EvidenceDetails
+              key={selected}
+              row={ROWS.find(({ key }) => key === selected) ?? null}
+              investigation={EXAMPLE}
+            />
+          </section>
         </div>
-        <section
-          id="evidence-details"
-          aria-label="Selected evidence"
-          className="border-t border-line p-5 md:p-8"
-        >
-          <EvidenceDetails
-            key={selected}
-            row={ROWS.find(({ key }) => key === selected) ?? null}
-            investigation={EXAMPLE}
-          />
-        </section>
       </div>
     </section>
   );

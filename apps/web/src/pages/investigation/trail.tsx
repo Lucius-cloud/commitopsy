@@ -144,14 +144,14 @@ export function Trail({
       </div>
 
       <div aria-hidden className="relative h-8 border-t border-line">
-        <div className={clsx(PLOT, "text-sm text-ink-soft")}>
+        <div className={clsx(PLOT, "@container text-sm text-ink-soft")}>
           {ticks.map((tick, index) => (
             <span
               key={tick}
               className={clsx(
                 "absolute top-1.5 whitespace-nowrap",
                 index > 0 && "-translate-x-1/2",
-                index % 2 === 1 && "hidden sm:inline"
+                index % 2 === 1 && "hidden @xl:inline"
               )}
               style={{ left: percent(axis.position(tick)) }}
             >

@@ -59,11 +59,11 @@ export function OverviewPage({ workspace }: { workspace: Workspace }) {
         endpoints={endpoints.data}
         incidents={incidents.data?.incidents}
       >
-        <h1 className="max-w-3xl text-display font-semibold">
+        <h1 className="poster max-w-3xl text-hero">
           <Words key={title}>{title}</Words>
         </h1>
         {/* The space is held while loading so nothing below it moves. */}
-        <div className="mt-2 min-h-17 max-w-2xl text-lg text-ink-soft sm:min-h-10">
+        <div className="mt-2 min-h-20 max-w-2xl font-hand text-[2rem] leading-none sm:min-h-12">
           {said.length > 0 ? <Quips key={said[0]} lines={said} /> : null}
         </div>
         {latest ? (

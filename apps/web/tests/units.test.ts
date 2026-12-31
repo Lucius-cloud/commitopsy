@@ -24,12 +24,15 @@ import {
   placeIncidents
 } from "../src/pages/landscape-model";
 import { COLUMNS } from "../src/field/terrain";
+import { barcode, COLUMNS as TILL_COLUMNS, toText } from "../src/paper/lines";
 import {
-  landscape,
-  LAST,
-  minuteAt,
-  progressAt
-} from "../src/pages/landing/rewind";
+  bill,
+  CAUSE_LINE,
+  COMMIT_LINE,
+  DEPLOYMENT_LINE,
+  FAILURE_LINE,
+  RUN_LINE
+} from "../src/pages/landing/bill";
 import { at, check, endpoint, incident, installation } from "./fixtures";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -56,10 +59,10 @@ describe("landscapes", () => {
 
   it("sinks where checks failed, and not before that moment", () => {
     const checks = between(-15, 7);
-    expect(failed(healthLandscape([checks], span, span.end))).toBeGreaterThan(0);
-    expect(
-      failed(healthLandscape([checks], span, Date.parse(at(-3))))
-    ).toBe(0);
+    expect(failed(healthLandscape([checks], span, span.end))).toBeGreaterThan(
+      0
+    );
+    expect(failed(healthLandscape([checks], span, Date.parse(at(-3))))).toBe(0);
     expect(failed(healthLandscape([between(-15, -1)], span, span.end))).toBe(0);
   });
 
@@ -112,21 +115,53 @@ describe("landscapes", () => {
   });
 });
 
-describe("rewinding", () => {
-  it("finds the point in the story for any moment on the player", () => {
-    for (let minute = -13; minute <= 7; minute += 0.25) {
-      expect(minuteAt(progressAt(minute))).toBeCloseTo(minute, 5);
+describe("receipts", () => {
+  it("fits every sample receipt on the paper", () => {
+    for (let number = 0; number < 5; number += 1) {
+      for (const line of bill(number)) {
+        if (line.kind === "center") {
+          expect(line.text.length).toBeLessThanOrEqual(TILL_COLUMNS);
+        } else if (line.kind === "item") {
+          expect(line.left.length + (line.right?.length ?? 0)).toBeLessThan(
+            TILL_COLUMNS
+          );
+        }
+      }
     }
   });
 
-  it("never lets the evidence touch the outage", () => {
-    for (let progress = 0; progress <= LAST; progress += 0.25) {
-      const { tones } = landscape(progress);
-      tones.forEach((tone, index) => {
-        if (tone !== 1) return;
-        expect(Math.min(tones[index + 1]!, tones[index + 2]!)).toBeGreaterThanOrEqual(0);
-      });
+  it("points at the same lines on every sample receipt", () => {
+    const lines = [
+      FAILURE_LINE,
+      DEPLOYMENT_LINE,
+      RUN_LINE,
+      COMMIT_LINE,
+      CAUSE_LINE
+    ];
+    for (const line of lines) {
+      expect(line).toBeGreaterThan(0);
+      expect(bill(3)[line]).toEqual(bill(0)[line]);
     }
+  });
+
+  it("prints barcodes that a scanner can read", () => {
+    const { width, bars } = barcode("4f2c9d1");
+    // Code 39: five bars for each character, with a star at both ends.
+    expect(bars).toHaveLength(9 * 5);
+    expect(new Set(bars.map((bar) => bar.width))).toEqual(new Set([1, 2.5]));
+    expect(bars.at(-1)!.x + bars.at(-1)!.width).toBe(width);
+  });
+
+  it("copies as text that lines up", () => {
+    const rows = toText([
+      { kind: "item", left: "x".repeat(60), right: "-03:00", note: "success" },
+      { kind: "rule" },
+      { kind: "total", left: "OUTAGE", right: "9 MIN" }
+    ]).split("\n");
+    expect(rows[0]).toHaveLength(TILL_COLUMNS);
+    expect(rows[0]).toMatch(/… -03:00$/);
+    expect(rows[1]).toBe("  success");
+    expect(rows[3]).toHaveLength(TILL_COLUMNS);
   });
 });
 
@@ -229,7 +264,9 @@ describe("overview descriptions", () => {
 
     expect(remarks(undefined, quiet)).toEqual([]);
     expect(remarks([], quiet)[0]).toContain("Nothing to watch yet");
-    expect(remarks([endpoint({ enabled: false })], quiet)[0]).toContain("paused");
+    expect(remarks([endpoint({ enabled: false })], quiet)[0]).toContain(
+      "paused"
+    );
     expect(remarks([endpoint()], quiet)[0]).toContain("No open incidents");
   });
 
@@ -254,7 +291,8 @@ describe("overview descriptions", () => {
       detail: expect.stringContaining("2 repositories")
     });
     expect(
-      describeChanges([github({ repositories: [{ repositoryId: "1" }] })]).detail
+      describeChanges([github({ repositories: [{ repositoryId: "1" }] })])
+        .detail
     ).toContain("1 repository ");
   });
 

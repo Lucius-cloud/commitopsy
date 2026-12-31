@@ -91,7 +91,7 @@ describe("sessions", () => {
     await user.click(leave);
 
     // Back on the public page, without a second page to sign in from.
-    await screen.findByRole("heading", { name: "Rewind the outage." });
+    await screen.findByRole("heading", { name: "Production broke. We kept the receipts." });
     expect(router.state.location.pathname).toBe("/");
     expect(calls).toContain("POST /api/auth/sign-out");
     expect(screen.queryByText(/session ended/)).not.toBeInTheDocument();
