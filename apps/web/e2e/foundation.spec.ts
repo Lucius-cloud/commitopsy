@@ -413,7 +413,7 @@ test("the receipt is read while scrolling and stays readable", async ({
   page.on("pageerror", ({ message }) => errors.push(message));
   await stub(page, signedOut);
   await page.goto("/");
-  await expect(page.locator("canvas")).toHaveCSS("opacity", "1", {
+  await expect(page.locator("canvas").first()).toHaveCSS("opacity", "1", {
     timeout: 20_000
   });
 
@@ -449,7 +449,7 @@ test("a receipt is torn off, printed again, and then rests", async ({
   await countFrames(page);
   await stub(page, signedOut);
   await page.goto("/");
-  await expect(page.locator("canvas")).toHaveCSS("opacity", "1", {
+  await expect(page.locator("canvas").first()).toHaveCSS("opacity", "1", {
     timeout: 20_000
   });
   await expectRest(page);
@@ -504,8 +504,10 @@ for (const [width, height] of [
       .getByRole("button", { name: "Sign in with GitHub" })
       .first();
     await expect(button).toBeInViewport({ ratio: 1 });
+    // Until the fonts arrive, the headline can take a line more.
+    await page.evaluate(() => document.fonts.ready);
 
-    const canvas = page.locator("canvas");
+    const canvas = page.locator("canvas").first();
     // Without a graphics card there may be no printer to be clear of.
     if ((await canvas.count()) === 0) return;
     const { y, height: tall } = (await button.boundingBox())!;
@@ -617,4 +619,43 @@ test("a click on the ground makes a wave that ends", async ({ page }) => {
   await page.waitForTimeout(500);
   expect(await framesOf(page)).toBeGreaterThan(before + 5);
   await expectRest(page);
+});
+
+test("the stamp leaves its ink on the wall, then rests", async ({ page }) => {
+  test.skip(await drawsInSoftware(page), "There is no graphics card");
+  const errors: string[] = [];
+  page.on("pageerror", ({ message }) => errors.push(message));
+  await countFrames(page);
+  await stub(page, signedOut);
+  await page.goto("/");
+
+  const stamp = page.getByRole("button", { name: "Stamp it" });
+  await stamp.scrollIntoViewIfNeeded();
+  await expect(page.locator("canvas").last()).toHaveCSS("opacity", "1", {
+    timeout: 20_000
+  });
+  await expectRest(page);
+
+  await stamp.click();
+  await expect(page.getByText("Stamped “Not established”")).toBeAttached();
+  await expect(page.locator("canvas.size-full")).toHaveCount(1);
+
+  // A click on the wall does the same, a click on a link doesn't.
+  const wall = await page
+    .getByRole("heading", { name: /The receipt disagrees/ })
+    .boundingBox();
+  await page.mouse.click(wall!.x + 4, wall!.y + wall!.height + 12);
+  await expect(page.getByText("Stamped “Works on my machine”")).toBeAttached();
+  await expectRest(page);
+  expect(errors).toEqual([]);
+});
+
+test("the case file opens when it is reached by keyboard", async ({ page }) => {
+  await stub(page, signedOut);
+  await page.goto("/");
+
+  const file = page.locator("#example");
+  await expect(file.locator(".folder-cover")).not.toHaveClass(/is-open/);
+  await file.getByRole("button").first().focus();
+  await expect(file.locator(".folder-cover")).toHaveClass(/is-open/);
 });

@@ -1,8 +1,10 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import type { Investigation } from "../../api/contracts";
 import { EvidenceDetails } from "../investigation/details";
+import { Folder } from "../../paper/folder";
 import { Teeth } from "../../ui/teeth";
+import { useArrival } from "../../ui/use-arrival";
 import { associatedKeys, buildRows } from "../investigation/model";
 import { HEALTH_KEY, Trail, TrailKey } from "../investigation/trail";
 import {
@@ -147,15 +149,23 @@ export function Example() {
     ROWS.find(({ key }) => ASSOCIATED.has(key))?.key ?? HEALTH_KEY
   );
 
+  const section = useRef<HTMLElement>(null);
+  const seen = useArrival(section, { rootMargin: "0px 0px -55% 0px" });
+  // Someone moving through by keyboard has to see what they are on.
+  const [touched, setTouched] = useState(false);
+  const open = seen || touched;
+
   return (
     <section
       id="example"
       aria-labelledby="example-title"
-      className="scroll-mt-16"
+      ref={section}
+      onFocus={() => setTouched(true)}
+      className="pink-copy scroll-mt-16 overflow-clip"
     >
-      <Teeth className="bg-[#16141b]" />
-      <div className="mx-auto max-w-7xl px-4 pt-20 md:px-8 md:pt-28">
-        <h2 id="example-title" className="poster text-hero">
+      <Teeth className="bg-carbon" />
+      <div className="mx-auto max-w-7xl px-4 pt-20 pb-24 md:px-8 md:pt-28 md:pb-32">
+        <h2 id="example-title" className="poster text-poster">
           The case file
         </h2>
         <p className="mt-4 max-w-xl text-lg text-pretty text-ink-soft">
@@ -163,42 +173,55 @@ export function Example() {
           line to see its evidence.
         </p>
 
-        <div className="mt-12 overflow-hidden rounded-xl border border-line bg-raised [--trail-ground:var(--raised)]">
-          <dl className="grid gap-x-8 gap-y-6 p-5 md:grid-cols-3 md:p-8">
-            {FINDINGS.map(({ name, strength, text }) => (
-              <div key={name}>
-                <dt className="text-sm text-ink-soft">{name}</dt>
-                <dd>
-                  <p className="text-lg font-semibold">{strength}</p>
-                  <p className="mt-1 text-ink-soft">{text}</p>
-                </dd>
-              </div>
-            ))}
-          </dl>
-          <div className="px-3 pb-6 md:px-8">
-            <Trail
-              investigation={EXAMPLE}
-              rows={ROWS}
-              associated={ASSOCIATED}
-              now={FAILURE}
-              selected={selected}
-              onSelect={setSelected}
-            />
-            <TrailKey />
-          </div>
-          <section
-            id="evidence-details"
-            aria-label="Selected evidence"
-            className="border-t border-line p-5 md:p-8"
-          >
-            <EvidenceDetails
-              key={selected}
-              row={ROWS.find(({ key }) => key === selected) ?? null}
-              investigation={EXAMPLE}
-            />
-          </section>
+        <div data-theme="light" className="mt-12 text-ink">
+          <Folder tab="checkout, Fri 13 Nov" cover={<Cover />} open={open}>
+            <dl className="grid gap-x-8 gap-y-6 p-5 md:grid-cols-3 md:p-8">
+              {FINDINGS.map(({ name, strength, text }) => (
+                <div key={name}>
+                  <dt className="text-sm text-ink-soft">{name}</dt>
+                  <dd>
+                    <p className="text-lg font-semibold">{strength}</p>
+                    <p className="mt-1 text-ink-soft">{text}</p>
+                  </dd>
+                </div>
+              ))}
+            </dl>
+            <div className="px-3 pb-6 md:px-8">
+              <Trail
+                investigation={EXAMPLE}
+                rows={ROWS}
+                associated={ASSOCIATED}
+                now={FAILURE}
+                selected={selected}
+                onSelect={setSelected}
+              />
+              <TrailKey />
+            </div>
+            <section
+              id="evidence-details"
+              aria-label="Selected evidence"
+              className="border-t border-line p-5 md:p-8"
+            >
+              <EvidenceDetails
+                key={selected}
+                row={ROWS.find(({ key }) => key === selected) ?? null}
+                investigation={EXAMPLE}
+              />
+            </section>
+          </Folder>
         </div>
       </div>
     </section>
   );
 }
+
+const Cover = () => (
+  <div className="p-6 md:p-12">
+    <p className="poster text-poster">Who broke checkout?</p>
+    <p className="mt-6 font-print text-lg">Friday 13 November, 16:52</p>
+    <p className="font-hand text-[2.5rem] leading-none">nobody saw anything</p>
+    <p className="mt-10 inline-block -rotate-6 rounded-md border-4 border-stamp px-4 py-1.5 text-title font-semibold text-stamp">
+      Not established
+    </p>
+  </div>
+);

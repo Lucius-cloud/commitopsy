@@ -153,14 +153,14 @@ export async function printReceipt(lines: ReceiptLine[]) {
 }
 
 /** A rubber stamp, inked unevenly. */
-export async function printStamp(text: string) {
+export async function printStamp(text: string, color = "#ffffff") {
   await document.fonts.load('800 80px "Mona Sans Variable"');
 
   const canvas = document.createElement("canvas");
   canvas.width = 768;
   canvas.height = 256;
   const context = canvas.getContext("2d")!;
-  context.strokeStyle = context.fillStyle = "#ffffff";
+  context.strokeStyle = context.fillStyle = color;
   context.lineWidth = 16;
   context.beginPath();
   context.roundRect(16, 16, 736, 224, 26);

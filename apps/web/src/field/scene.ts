@@ -223,14 +223,14 @@ export function createField(
     const token = (name: string) => style.getPropertyValue(`--${name}`).trim();
     const night = style.colorScheme.includes("dark");
 
-    colors.post.set(night ? "#3a3543" : "#e9e6ee");
-    colors.high.set(night ? "#b3aac1" : "#aaa3b6");
+    colors.post.set(night ? "#332e5e" : "#e8e7f3");
+    colors.high.set(night ? "#aaa5d6" : "#a19ec4");
     // On a dark page the text colours would look washed out on a solid shape.
-    colors.trail.set(night ? "#2b6bf0" : token("trail"));
+    colors.trail.set(night ? "#3f7dff" : token("trail"));
     colors.fail.set(night ? "#e03a20" : token("fail"));
     floorColor.color.copy(colors.post).multiplyScalar(0.25);
     fog.color.set(token("surface"));
-    sky.groundColor.set(night ? "#524b5e" : "#c5bfcf");
+    sky.groundColor.set(night ? "#4a4480" : "#c2c0da");
     sky.intensity = night ? 2.3 : 2.05;
     key.intensity = night ? 3.2 : 2.2;
     repaint = true;

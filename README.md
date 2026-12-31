@@ -4,17 +4,11 @@
 
 Commitopsy checks your web addresses, and records deployments, workflow runs and pushes from GitHub. When an address stops answering, it shows what was deployed in the fifteen minutes before, with the evidence for every link.
 
-![The landing page: a printed receipt of an outage hanging from a till printer on a yellow wall](docs/images/landing.png)
-
 ## Why it exists
 
 An uptime monitor tells you *that* something broke. GitHub tells you *what* changed. Somebody still has to put the two next to each other, usually at a bad moment.
 
 Commitopsy does that, and it is strict about what it claims. "Deployed three minutes earlier" is timing, not proof, so every investigation says **Cause: Not established**. When evidence is missing or two deployments fit equally well, it says that too.
-
-![An investigation: the findings, the trail of the deployment, and the incident printed as a receipt](docs/images/incident.png)
-
-*The pictures show sample data.*
 
 ## How it works
 
@@ -36,7 +30,7 @@ Workspace owners can also get an email when an incident opens and when it closes
 
 ## Run it on your computer
 
-You need Node.js 22 or later, Docker, and a [GitHub OAuth app](https://github.com/settings/developers) with the callback URL `http://localhost:4000/api/auth/callback/github`.
+You need Node.js 22 or later, Docker, and a [GitHub OAuth app](https://github.com/settings/developers) whose callback URL is your local web address followed by `/api/auth/callback/github`.
 
 Copy `apps/api/.env.example` to `apps/api/.env` and fill it in. The GitHub App and email parts are optional here. Then:
 
@@ -46,7 +40,7 @@ docker compose up -d
 npm run dev
 ```
 
-Open http://localhost:4000. The overview guides you through the first steps, and has test addresses that always answer, always fail, or fail at random.
+Open the web address it prints. The overview guides you through the first steps, and has test addresses that always answer, always fail, or fail at random.
 
 The web app passes `/api` to the API on port 4001. Point webhook tunnels at port 4001.
 

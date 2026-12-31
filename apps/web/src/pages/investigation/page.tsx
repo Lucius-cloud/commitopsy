@@ -8,11 +8,12 @@ import { investigationQuery } from "../../api/queries";
 import { Button, controlClass, secondaryClass } from "../../ui/button";
 import { Fact, Facts } from "../../ui/facts";
 import { MessagePage } from "../../ui/message-page";
-import { PageTitle, panelClass, panelInset, Section } from "../../ui/page";
+import { PageTitle, panelInset, Section } from "../../ui/page";
 import { dateTime, duration, timeZone } from "../../ui/time";
 import { Landscape } from "../landscape";
 import { EvidenceDetails } from "./details";
 import { associatedKeys, buildRows, limitRows, sourceAtFailure } from "./model";
+import { Folder } from "../../paper/folder";
 import { IncidentReceipt } from "./incident-receipt";
 import { incidentPicture } from "./picture";
 import { incidentReceipt } from "./receipt";
@@ -231,7 +232,7 @@ function Report({
             ))}
           </dl>
 
-          <div className={panelClass}>
+          <Folder tab={`${endpoint.name}, ${dateTime(incident.startedAt)}`}>
             <section
               aria-labelledby="trail-title"
               className={`${panelInset} py-6`}
@@ -281,7 +282,7 @@ function Report({
                 investigation={investigation}
               />
             </section>
-          </div>
+          </Folder>
         </div>
         <IncidentReceipt lines={bill} />
       </div>

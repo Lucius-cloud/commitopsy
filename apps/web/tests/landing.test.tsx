@@ -1,5 +1,5 @@
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 
@@ -76,11 +76,30 @@ it("lets every suspect be accused and never convicts one", async () => {
   for (const suspect of suspects) {
     await user.click(suspect);
     expect(suspect).toHaveAttribute("aria-pressed", "true");
-    const statement = screen.getByRole("status");
+    const statement = within(
+      screen.getByRole("region", { name: "Who broke checkout?" })
+    ).getByRole("status");
     expect(statement).toHaveTextContent("On record:");
     expect(statement).not.toHaveTextContent("Not established");
 
     await user.click(screen.getByRole("button", { name: /^Accuse / }));
     expect(statement).toHaveTextContent("Not established");
   }
+});
+
+it("stamps a different excuse each time and says which", async () => {
+  const user = userEvent.setup();
+  open(signedOut);
+
+  const button = await screen.findByRole("button", { name: "Stamp it" });
+  const said = [];
+  for (let press = 0; press < 3; press += 1) {
+    await user.click(button);
+    said.push(screen.getByText(/^Stamped/).textContent);
+  }
+  expect(said).toEqual([
+    "Stamped “Not established”",
+    "Stamped “Works on my machine”",
+    "Stamped “Not my commit”"
+  ]);
 });

@@ -329,18 +329,18 @@ export async function createStrip(
     printer.add(mesh);
     return mesh;
   };
-  part(new RoundedBoxGeometry(4.3, 0.98, 2.1, 6, 0.2), "#131118").position.set(
+  part(new RoundedBoxGeometry(4.3, 0.98, 2.1, 6, 0.2), "#0e0a45").position.set(
     0,
     0.57,
     -0.3
   );
   // A lid that sits a little proud, and the lip the paper leaves by.
-  part(new RoundedBoxGeometry(4.0, 0.5, 0.3, 5, 0.1), "#1b1922").position.set(
+  part(new RoundedBoxGeometry(4.0, 0.5, 0.3, 5, 0.1), "#171160").position.set(
     0,
     0.74,
     0.72
   );
-  part(new THREE.BoxGeometry(3.5, 0.16, 0.7), "#0c0b10").position.set(
+  part(new THREE.BoxGeometry(3.5, 0.16, 0.7), "#07051f").position.set(
     0,
     0.08,
     0.15

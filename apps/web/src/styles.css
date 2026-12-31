@@ -23,53 +23,87 @@
 :root,
 [data-theme="light"] {
   color-scheme: light;
-  --surface: #f7f6f9;
+  --surface: #f6f6fc;
   --raised: #ffffff;
-  --hover: #eeecf2;
-  --line: #e1dee7;
-  --line-strong: #7f798a;
-  --ink: #1d1a24;
-  --ink-soft: #5b5566;
-  --ink-hover: #3b3547;
+  --hover: #ebeaf6;
+  --line: #dddcec;
+  --line-strong: #77749b;
+  --ink: #17143a;
+  --ink-soft: #555279;
+  --ink-hover: #332e6b;
   --fail: #c8321f;
   --trail: #1a56db;
   --suspect: #1a56db;
-  --bystander: #938c9e;
-  --backdrop: rgb(29 26 36 / 0.4);
-  --shadow: 0 12px 32px rgb(29 26 36 / 0.12);
+  --bystander: #8f8cb0;
+  --folder: #f1cd8b;
+  --folder-front: #e9c07a;
+  --backdrop: rgb(23 20 58 / 0.4);
+  --shadow: 0 12px 32px rgb(23 20 58 / 0.14);
 }
 
 [data-theme="dark"] {
   color-scheme: dark;
-  --surface: #16141b;
-  --raised: #1f1c26;
-  --hover: #292532;
-  --line: #37323f;
-  --line-strong: #857e91;
-  --ink: #f4f2f7;
-  --ink-soft: #afa8ba;
-  --ink-hover: #dad5e2;
+  --surface: #15122f;
+  --raised: #1e1a40;
+  --hover: #292453;
+  --line: #3a3564;
+  --line-strong: #8a86b4;
+  --ink: #f3f2fb;
+  --ink-soft: #b3afd3;
+  --ink-hover: #dbd8f0;
   --fail: #ff7b66;
   --trail: #7fb0ff;
-  --suspect: #2b6bf0;
-  --bystander: #655e71;
+  --suspect: #3f7dff;
+  --bystander: #6b679a;
+  --folder: #332d66;
+  --folder-front: #3d3678;
   --backdrop: rgb(0 0 0 / 0.6);
   --shadow: 0 12px 32px rgb(0 0 0 / 0.45);
 }
 
-/* The public pages hang their paper on a yellow wall, whatever the theme. */
+/*
+ * The public pages use the copies a till receipt is made in: yellow, pink and
+ * white, with carbon paper between them. They look the same in any theme.
+ */
 @utility wall {
   color-scheme: light;
   --surface: #ffcb2d;
   --raised: #ffd95c;
   --hover: #ffd95c;
-  --line: #1d1a24;
-  --line-strong: #1d1a24;
-  --ink: #1d1a24;
+  --line: #17143a;
+  --line-strong: #17143a;
+  --ink: #17143a;
   --ink-soft: #4b3a12;
-  --ink-hover: #3b3547;
+  --ink-hover: #332e6b;
   --fail: #b3200f;
   --trail: #1a3fb0;
+  background: var(--surface);
+  color: var(--ink);
+}
+
+@utility pink-copy {
+  color-scheme: light;
+  --surface: #ffc2cf;
+  --raised: #ffd8e0;
+  --hover: #ffd8e0;
+  --line: #17143a;
+  --line-strong: #17143a;
+  --ink: #17143a;
+  --ink-soft: #59294c;
+  --ink-hover: #332e6b;
+  background: var(--surface);
+  color: var(--ink);
+}
+
+@utility carbon {
+  --surface: #1d1859;
+  --raised: #29236f;
+  --hover: #352e88;
+  --line: #3b3590;
+  --line-strong: #9793d3;
+  --ink-soft: #c0bdec;
+  --suspect: #4e8aff;
+  --bystander: #7f7ab8;
   background: var(--surface);
   color: var(--ink);
 }
@@ -88,14 +122,18 @@
   --color-trail: var(--trail);
   --color-suspect: var(--suspect);
   --color-bystander: var(--bystander);
+  --color-folder: var(--folder);
+  --color-folder-front: var(--folder-front);
   --color-eye: #ffffff;
-  --color-pupil: #1d1a24;
+  --color-pupil: #17143a;
   /* Paper and print look the same in any light. */
   --color-paper: #fdfdfb;
   --color-print: #211f26;
   --color-marker: #ffd53d;
   --color-stamp: #c91f19;
   --color-wall: #ffcb2d;
+  --color-pink-copy: #ffc2cf;
+  --color-carbon: #1d1859;
   --color-backdrop: var(--backdrop);
   --shadow-float: var(--shadow);
 }
@@ -147,7 +185,7 @@
 
   ::selection {
     background: #ffd53d;
-    color: #1d1a24;
+    color: #17143a;
   }
 
   h1,
@@ -309,8 +347,8 @@
 
 /* A shadow that follows the torn edge, which a box shadow can't. */
 @utility paper-shadow {
-  filter: drop-shadow(0 1px 1px rgb(29 26 36 / 0.16))
-    drop-shadow(0 14px 18px rgb(29 26 36 / 0.16));
+  filter: drop-shadow(0 1px 1px rgb(23 20 58 / 0.16))
+    drop-shadow(0 14px 18px rgb(23 20 58 / 0.16));
 }
 
 /* Paper coming out of a printer, a line at a time. */
@@ -327,5 +365,96 @@
   }
   to {
     clip-path: inset(0 -10% -10% -10%);
+  }
+}
+
+/* A tab cut from the card, sloping down on its right. */
+@utility folder-tab {
+  border-top-left-radius: 0.75rem;
+  clip-path: polygon(0 0, calc(100% - 2.25rem) 0, 100% 100%, 0 100%);
+}
+
+/* The front of a folder, which opens like a book. */
+@utility folder-cover {
+  backface-visibility: hidden;
+  transition: transform 900ms cubic-bezier(0.77, 0, 0.175, 1);
+
+  &.is-open {
+    transform: rotateY(-115deg);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
+  }
+}
+
+/* A ticket from a roll: perforated where it meets the next one. */
+@utility ticket {
+  --bite: 0.625rem;
+  mask:
+    radial-gradient(
+        circle at 0 0,
+        transparent var(--bite),
+        #000 calc(var(--bite) + 0.5px)
+      )
+      0 0 / 51% 51% no-repeat,
+    radial-gradient(
+        circle at 100% 0,
+        transparent var(--bite),
+        #000 calc(var(--bite) + 0.5px)
+      )
+      100% 0 / 51% 51% no-repeat,
+    radial-gradient(
+        circle at 0 100%,
+        transparent var(--bite),
+        #000 calc(var(--bite) + 0.5px)
+      )
+      0 100% / 51% 51% no-repeat,
+    radial-gradient(
+        circle at 100% 100%,
+        transparent var(--bite),
+        #000 calc(var(--bite) + 0.5px)
+      )
+      100% 100% / 51% 51% no-repeat;
+}
+
+/* The flash of a police camera. Once, and never for people who avoid motion. */
+@utility flash {
+  opacity: 0;
+
+  @media (prefers-reduced-motion: no-preference) {
+    animation: flash 420ms ease-out;
+  }
+}
+
+@keyframes flash {
+  from {
+    opacity: 0.85;
+  }
+}
+
+/* An instant photo, which drops out and then slowly shows its picture. */
+@utility photo-drop {
+  @media (prefers-reduced-motion: no-preference) {
+    animation: photo-drop 420ms 120ms var(--ease-out) backwards;
+  }
+}
+
+@keyframes photo-drop {
+  from {
+    opacity: 0;
+    transform: translateY(-1.5rem) rotate(-6deg) scale(0.95);
+  }
+}
+
+@utility develop {
+  @media (prefers-reduced-motion: no-preference) {
+    animation: develop 1600ms 300ms ease-out backwards;
+  }
+}
+
+@keyframes develop {
+  from {
+    opacity: 0;
   }
 }

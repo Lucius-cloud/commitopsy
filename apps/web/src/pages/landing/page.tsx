@@ -10,6 +10,7 @@ import { Example } from "./example";
 import { Excuses } from "./excuses";
 import { Hero } from "./hero";
 import { Lineup } from "./lineup";
+import { StampingWall } from "./stamping";
 
 export function LandingPage() {
   return (
@@ -48,18 +49,20 @@ export function LandingPage() {
         <Example />
         <Setup />
         <section className="wall">
-          <Teeth className="bg-[#f7f6f9]" />
-          <div className="mx-auto max-w-7xl px-4 py-24 md:px-8 md:py-36">
-            <h2 className="poster text-poster">
-              <span className="block font-hand text-[1.05em] font-normal tracking-normal">
-                “Nobody touched it.”
-              </span>{" "}
-              <span className="block">The receipt disagrees.</span>
-            </h2>
-            <div className="mt-10">
-              <SignIn label="Sign in with GitHub" primary />
+          <Teeth className="bg-[#f6f6fc]" />
+          <StampingWall>
+            <div className="mx-auto max-w-7xl px-4 py-24 md:px-8 md:py-36">
+              <h2 className="poster text-poster">
+                <span className="block font-hand text-[1.05em] font-normal tracking-normal">
+                  “Nobody touched it.”
+                </span>{" "}
+                <span className="block">The receipt disagrees.</span>
+              </h2>
+              <div className="mt-10">
+                <SignIn label="Sign in with GitHub" primary />
+              </div>
             </div>
-          </div>
+          </StampingWall>
         </section>
       </main>
     </div>
@@ -88,41 +91,56 @@ function SignIn({ label, primary }: { label: string; primary?: boolean }) {
 
 const SETUP = [
   {
+    admits: "Admit one address",
     title: "Add an address to watch",
     text: "Commitopsy checks it on the schedule you choose, and opens an incident when it keeps failing."
   },
   {
+    admits: "Admit one repository",
     title: "Connect its repository",
     text: "You choose on GitHub which repositories Commitopsy can see."
   },
   {
+    admits: "Admit one workflow",
     title: "Pick the workflow that deploys it",
     text: "When a check fails, the runs, deployments and commits around it are already lined up."
   }
 ];
 
+/** Three tickets from one roll, still joined, because the order matters. */
 function Setup() {
   return (
-    <section
-      aria-labelledby="setup-title"
-      className="mx-auto grid max-w-7xl gap-x-16 gap-y-12 px-4 py-24 md:px-8 md:py-32 lg:grid-cols-2"
-    >
-      <h2 id="setup-title" className="poster max-w-[9ch] text-hero">
-        Set it up before you need it
-      </h2>
-      <ol className="space-y-10">
-        {SETUP.map(({ title, text }, index) => (
-          <li key={title} className="grid grid-cols-[2.5rem_1fr]">
-            <span aria-hidden className="poster text-title">
-              {index + 1}
-            </span>
-            <div>
-              <h3 className="text-lg font-semibold">{title}</h3>
-              <p className="mt-1 max-w-md text-ink-soft">{text}</p>
-            </div>
-          </li>
-        ))}
-      </ol>
+    <section aria-labelledby="setup-title" className="overflow-clip">
+      <Teeth className="bg-pink-copy" />
+      <div className="mx-auto max-w-7xl px-4 py-24 md:px-8 md:py-32">
+        <h2 id="setup-title" className="poster max-w-[14ch] text-poster">
+          Set it up before you need it
+        </h2>
+        <ol className="paper-shadow mt-14 grid lg:grid-cols-3">
+          {SETUP.map(({ admits, title, text }, index) => (
+            <li
+              key={title}
+              className="ticket wall flex min-h-72 flex-col border-dashed border-line/60 p-6 not-last:border-b-2 md:p-9 lg:min-h-96 lg:not-last:border-r-2 lg:not-last:border-b-0"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <span aria-hidden className="poster text-poster leading-[0.8]">
+                  {index + 1}
+                </span>
+                <span
+                  aria-hidden
+                  className="rounded-sm border-2 border-line px-2 py-1 font-print text-sm"
+                >
+                  {admits}
+                </span>
+              </div>
+              <div className="mt-auto pt-10 lg:min-h-46">
+                <h3 className="text-xl font-semibold text-balance">{title}</h3>
+                <p className="mt-2 text-pretty text-ink-soft">{text}</p>
+              </div>
+            </li>
+          ))}
+        </ol>
+      </div>
     </section>
   );
 }
