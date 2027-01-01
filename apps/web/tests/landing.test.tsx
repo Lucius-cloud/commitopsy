@@ -103,3 +103,22 @@ it("stamps a different excuse each time and says which", async () => {
     "Stamped “Not my commit”"
   ]);
 });
+
+it("lets visitors break a made-up service without WebGL", async () => {
+  const user = userEvent.setup();
+  open(signedOut);
+
+  const watch = await screen.findByRole("region", {
+    name: "The needle knows first"
+  });
+  await user.click(
+    within(watch).getByRole("button", { name: "Deploy on a Friday" })
+  );
+  expect(within(watch).getByRole("status")).toHaveTextContent(
+    "That’s an incident."
+  );
+  await user.click(within(watch).getByRole("button", { name: "Roll it back" }));
+  expect(within(watch).getByRole("status")).toHaveTextContent(
+    "Incident closed."
+  );
+});

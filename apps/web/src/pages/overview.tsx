@@ -17,12 +17,12 @@ import {
   primaryClass,
   secondaryClass
 } from "../ui/button";
-import { panelClass, rowsClass, Section } from "../ui/page";
+import { panelClass, Section } from "../ui/page";
 import { Quips } from "../ui/quips";
 import { dateTime, duration } from "../ui/time";
 import { Words } from "../ui/words";
 import { FirstSteps, useFirstSteps } from "./first-steps";
-import { IncidentRow } from "./incidents";
+import { billsClass, IncidentRow } from "./incidents";
 import { associatedKeys, buildRows, limitRows } from "./investigation/model";
 import { Trail, TrailKey } from "./investigation/trail";
 import {
@@ -81,7 +81,7 @@ export function OverviewPage({ workspace }: { workspace: Workspace }) {
           ) : null}
         </div>
         {/* The space is held while loading so nothing below it moves. */}
-        <div className="mt-2 min-h-20 max-w-2xl font-hand text-[2rem] leading-none sm:min-h-12">
+        <div className="mt-2 min-h-20 max-w-3xl font-hand text-[2rem] leading-none sm:min-h-12">
           {said.length > 0 ? <Quips key={said[0]} lines={said} /> : null}
         </div>
         {latest ? (
@@ -102,7 +102,7 @@ export function OverviewPage({ workspace }: { workspace: Workspace }) {
         ) : null}
         {others.length > 0 ? (
           <Part title="Also failing">
-            <ul className={rowsClass}>
+            <ul className={billsClass}>
               {others.slice(0, 4).map((item) => (
                 <IncidentRow
                   key={item.id}
@@ -160,7 +160,7 @@ export function OverviewPage({ workspace }: { workspace: Workspace }) {
 
         <Part title="Incidents" lane={incident} query={incidents}>
           {past.length > 0 ? (
-            <ul className={rowsClass}>
+            <ul className={billsClass}>
               {past.map((item) => (
                 <IncidentRow
                   key={item.id}

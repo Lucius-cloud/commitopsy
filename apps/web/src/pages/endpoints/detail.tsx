@@ -15,9 +15,9 @@ import { Button, controlClass, secondaryClass } from "../../ui/button";
 import { Dialog } from "../../ui/dialog";
 import { MessagePage } from "../../ui/message-page";
 import { Fact, Facts } from "../../ui/facts";
-import { PageTitle, PageTop, rowsClass, Section } from "../../ui/page";
+import { PageTitle, PageTop, Section } from "../../ui/page";
 import { dateTime, duration } from "../../ui/time";
-import { IncidentRow } from "../incidents";
+import { billsClass, IncidentRow } from "../incidents";
 import { EndpointForm } from "./endpoint-form";
 import { HealthHistory, ResponseChart, StateText } from "./health";
 import { describeEndpoint, summarizeChecks } from "./model";
@@ -291,7 +291,7 @@ function EndpointIncidents({
     >
       {incidents ? (
         incidents.length > 0 ? (
-          <ul className={rowsClass}>
+          <ul className={billsClass}>
             {incidents.slice(0, SHOWN_INCIDENTS).map((incident) => (
               <IncidentRow
                 key={incident.id}

@@ -62,8 +62,8 @@
 }
 
 /*
- * The public pages use the copies a till receipt is made in: yellow, pink and
- * white, with carbon paper between them. They look the same in any theme.
+ * The public pages use the copies a receipt pad is made in: yellow, green, pink
+ * and white, with carbon paper between them. They look the same in any theme.
  */
 @utility wall {
   color-scheme: light;
@@ -91,6 +91,22 @@
   --ink: #17143a;
   --ink-soft: #59294c;
   --ink-hover: #332e6b;
+  background: var(--surface);
+  color: var(--ink);
+}
+
+@utility green-copy {
+  color-scheme: light;
+  --surface: #a9e8bf;
+  --raised: #c8f3d6;
+  --hover: #c8f3d6;
+  --line: #17143a;
+  --line-strong: #17143a;
+  --ink: #17143a;
+  --ink-soft: #1d4634;
+  --ink-hover: #332e6b;
+  --fail: #b3200f;
+  --trail: #1a3fb0;
   background: var(--surface);
   color: var(--ink);
 }
@@ -133,7 +149,10 @@
   --color-stamp: #c91f19;
   --color-wall: #ffcb2d;
   --color-pink-copy: #ffc2cf;
+  --color-green-copy: #a9e8bf;
   --color-carbon: #1d1859;
+  /* The machine that draws the charts. */
+  --color-recorder: #2f2a86;
   --color-backdrop: var(--backdrop);
   --shadow-float: var(--shadow);
 }
@@ -386,6 +405,31 @@
   @media (prefers-reduced-motion: reduce) {
     transition: none;
   }
+}
+
+/* Chart paper: a printed grid, and holes for the wheels that pull it along. */
+@utility chart-paper {
+  color-scheme: light;
+  --ink: #17143a;
+  --ink-soft: #3f5f4b;
+  --fail: #c8321f;
+  --cell: 0.625rem;
+  --fine: rgb(54 150 92 / 0.16);
+  --bold: rgb(54 150 92 / 0.34);
+  color: var(--ink);
+  background:
+    linear-gradient(90deg, var(--bold) 1px, transparent 1px) 0 0 /
+      calc(var(--cell) * 5) 100%,
+    linear-gradient(90deg, var(--fine) 1px, transparent 1px) 0 0 / var(--cell)
+      100%,
+    linear-gradient(var(--fine) 1px, transparent 1px) 0 50% / 100% var(--cell),
+    #fbfdf3;
+  --hole: transparent 0.1875rem, #000 calc(0.1875rem + 0.5px);
+  mask:
+    radial-gradient(circle at 50% 0.5rem, var(--hole)) 0 0 / 1.25rem 51%
+      repeat-x,
+    radial-gradient(circle at 50% calc(100% - 0.5rem), var(--hole)) 0 100% /
+      1.25rem 51% repeat-x;
 }
 
 /* A ticket from a roll: perforated where it meets the next one. */

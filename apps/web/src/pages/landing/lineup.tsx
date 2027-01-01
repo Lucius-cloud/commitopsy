@@ -117,7 +117,7 @@ export function Lineup() {
       className="scroll-mt-16"
     >
       <div className="carbon relative overflow-clip">
-        <Teeth className="bg-wall" />
+        <Teeth className="bg-green-copy" />
         <div className="mx-auto max-w-7xl px-4 py-20 md:px-8 md:py-28">
           <div className="relative lg:w-fit">
             <h2 id="suspects-title" className="poster text-poster">

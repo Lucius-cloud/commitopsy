@@ -12,6 +12,7 @@ import { Excuses } from "./excuses";
 import { Hero } from "./hero";
 import { Lineup } from "./lineup";
 import { StampingWall } from "./stamping";
+import { Watch } from "./watch";
 
 export function LandingPage() {
   return (
@@ -29,7 +30,9 @@ export function LandingPage() {
             <Excuses />
             <h1 className="poster text-poster">
               <span className="block">Production broke.</span>{" "}
-              <span className="block">We kept the receipts.</span>
+              <span className="block">
+                <span className="whitespace-nowrap">We kept the</span> receipts.
+              </span>
             </h1>
             <p className="mt-6 max-w-md text-lg text-pretty text-ink-soft">
               Every commit, workflow run and deployment from the fifteen minutes
@@ -38,14 +41,15 @@ export function LandingPage() {
             <div className="mt-7 flex flex-wrap items-center gap-x-6 gap-y-3">
               <SignIn label="Sign in with GitHub" primary />
               <a
-                href="#suspects"
+                href="#watch"
                 className="hidden rounded py-2 font-medium underline decoration-line-strong sm:block underline-offset-4 hover:decoration-ink"
               >
-                Question the suspects
+                Break something first
               </a>
             </div>
           </Hero>
         </div>
+        <Watch />
         <Lineup />
         <Example />
         <Setup />
@@ -133,7 +137,7 @@ function Setup() {
           {SETUP.map(({ admits, title, text }, index) => (
             <li
               key={title}
-              className="ticket wall flex min-h-72 flex-col border-dashed border-line/60 p-6 not-last:border-b-2 md:p-9 lg:min-h-96 lg:not-last:border-r-2 lg:not-last:border-b-0"
+              className="ticket wall flex flex-col border-dashed border-line/60 p-6 not-last:border-b-2 md:p-9 lg:min-h-84 lg:not-last:border-r-2 lg:not-last:border-b-0"
             >
               <div className="flex items-start justify-between gap-3">
                 <span aria-hidden className="poster text-poster leading-[0.8]">
@@ -146,7 +150,7 @@ function Setup() {
                   {admits}
                 </span>
               </div>
-              <div className="mt-auto pt-10 lg:min-h-46">
+              <div className="mt-auto pt-10 md:pt-14 lg:min-h-42">
                 <h3 className="text-xl font-semibold text-balance">{title}</h3>
                 <p className="mt-2 text-pretty text-ink-soft">{text}</p>
               </div>

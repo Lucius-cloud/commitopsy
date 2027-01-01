@@ -5,8 +5,9 @@ import { memo, useState, type PointerEvent } from "react";
 
 import type { Endpoint, HealthCheck, IncidentPage } from "../api/contracts";
 import { latestHealthQuery } from "../api/queries";
+import { ChartPaper, Trace } from "../paper/chart";
 import { clock, dateTime } from "../ui/time";
-import { Cross, StateText } from "./endpoints/health";
+import { StateText } from "./endpoints/health";
 import { describeEndpoint } from "./endpoints/model";
 import { describeCheck } from "./investigation/wording";
 import {
@@ -52,7 +53,7 @@ export function useSignals(
 
 /**
  * Every endpoint on one clock, so failures that happened together line up.
- * Taller marks took longer to answer. A cross is a failed check.
+ * Taller peaks took longer to answer. A red swing is a failed check.
  */
 export function Signals({
   workspaceId,
@@ -125,20 +126,22 @@ export function Signals({
                 </span>
                 <span
                   aria-hidden
-                  className={clsx("relative block", detailed ? "h-24" : "h-16", PLOT)}
+                  className={clsx("relative block", detailed ? "h-28" : "h-20", PLOT)}
                   onPointerMove={point}
                   onPointerLeave={() => setPointed(null)}
                 >
-                  <Marks
-                    checks={checks}
-                    start={window.start}
-                    end={window.end}
-                    incidents={incidents}
-                    endpointId={endpoint.id}
-                  />
+                  <ChartPaper className="h-full">
+                    <Marks
+                      checks={checks}
+                      start={window.start}
+                      end={window.end}
+                      incidents={incidents}
+                      endpointId={endpoint.id}
+                    />
+                  </ChartPaper>
                   {pointed === null ? null : (
                     <span
-                      className="absolute inset-y-0 w-px bg-ink-soft"
+                      className="absolute inset-y-0 w-px bg-pupil"
                       style={{ left: `${pointed * 100}%` }}
                     />
                   )}
@@ -217,8 +220,16 @@ const Marks = memo(function Marks({
   const healthy = inside.filter(({ outcome }) => outcome === "healthy");
   const slowest = Math.max(1, ...healthy.map(({ latencyMs }) => latencyMs));
 
+  const places = inside.map(({ checkedAt }) => place(Date.parse(checkedAt)));
+  // The usual time between checks. Longer breaks stay blank.
+  const gaps = places
+    .slice(1)
+    .map((at, index) => Math.abs(at - places[index]!))
+    .sort((left, right) => left - right);
+  const apart = Math.min((gaps[Math.floor(gaps.length / 2)] ?? 2) * 1.1, 12);
+
   return (
-    <span className="trail-reveal absolute inset-0 overflow-hidden rounded-sm">
+    <span className="trail-reveal absolute inset-0 overflow-hidden">
       {incidents
         .filter(
           ({ endpoint, recoveredAt }) =>
@@ -231,38 +242,21 @@ const Marks = memo(function Marks({
           return (
             <span
               key={id}
-              className="absolute inset-y-0 border-l-[3px] border-fail bg-fail/20"
+              className="absolute inset-y-0 border-l-[3px] border-fail bg-fail/12"
               style={{ left: `${from}%`, width: `${Math.max(to - from, 0)}%` }}
             />
           );
         })}
-      <svg
-        viewBox="0 0 100 100"
-        preserveAspectRatio="none"
-        className="absolute inset-0 size-full stroke-ink"
-      >
-        <path
-          strokeWidth="4"
-          vectorEffect="non-scaling-stroke"
-          d={healthy
-            .map(({ checkedAt, latencyMs }) => {
-              const height = 14 + (latencyMs / slowest) * 74;
-              return `M${place(Date.parse(checkedAt)).toFixed(2)} 96V${(96 - height).toFixed(1)}`;
-            })
-            .join("")}
-        />
-      </svg>
-      {inside
-        .filter(({ outcome }) => outcome === "unhealthy")
-        .map(({ id, checkedAt }) => (
-          <span
-            key={id}
-            className="absolute bottom-0.5 -translate-x-1/2"
-            style={{ left: `${place(Date.parse(checkedAt))}%` }}
-          >
-            <Cross className="size-3" />
-          </span>
-        ))}
+      <Trace
+        readings={inside.map(({ outcome, latencyMs }, index) => ({
+          x: places[index]!,
+          height: outcome === "healthy" ? latencyMs / slowest : null
+        }))}
+        span={100}
+        apart={apart}
+        wide={Math.min(apart, 1.6)}
+        className="absolute inset-x-0 inset-y-3 h-[calc(100%-1.5rem)]"
+      />
     </span>
   );
 });

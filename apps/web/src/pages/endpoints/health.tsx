@@ -5,6 +5,7 @@ import { useState, type ReactNode } from "react";
 import { describeError } from "../../api/client";
 import type { HealthCheck, HealthPage } from "../../api/contracts";
 import { healthHistoryQuery } from "../../api/queries";
+import { ChartPaper, Trace } from "../../paper/chart";
 import { Button } from "../../ui/button";
 import { HealthTable } from "../health-table";
 import { dateTime } from "../../ui/time";
@@ -25,13 +26,8 @@ export function StateText({ state: { kind, text } }: { state: EndpointState }) {
   );
 }
 
-export const Cross = ({ className }: { className: string }) => (
-  <svg viewBox="0 0 10 10" className={clsx("stroke-fail", className)}>
-    <path d="m1 1 8 8m0-8-8 8" strokeWidth="2.25" />
-  </svg>
-);
-
-const CHART_CHECKS = 60;
+/** Fewer on phones, where sixty would run together. */
+const chartChecks = () => (window.innerWidth < 768 ? 30 : 60);
 
 /** Response time of each recent check. Checks are evenly spaced, not timed. */
 export function ResponseChart({
@@ -43,7 +39,8 @@ export function ResponseChart({
   children: ReactNode;
 }) {
   const [active, setActive] = useState<number | null>(null);
-  const shown = checks.slice(0, CHART_CHECKS).reverse();
+  const [most] = useState(chartChecks);
+  const shown = checks.slice(0, most).reverse();
   const slowest = Math.max(
     1,
     ...shown
@@ -81,41 +78,70 @@ export function ResponseChart({
       <div
         role="img"
         aria-label={`Response times of the last ${shown.length} checks. ${failed} failed. The table below lists them.`}
-        className="trail-reveal mt-6 flex h-56 items-end border-b-2 border-ink md:h-80"
+        className="paper-shadow mt-6 h-52 md:h-72"
         onPointerLeave={() => setActive(null)}
       >
-        {shown.map((check) => (
-          <span
-            key={check.id}
-            className="flex h-full max-w-10 flex-1 items-end px-px md:px-[2px]"
-            onPointerEnter={() => setActive(check.id)}
-          >
+        <div className="relative h-full">
+          <ChartPaper className="h-full rounded-l-sm">
+            {/* The newest check is the one the needle has just drawn. */}
             <span
-              className={clsx(
-                "flex w-full items-end justify-center rounded-t-sm transition-opacity duration-150",
-                pointed && active !== check.id && "opacity-40",
-                check.outcome === "healthy" ? "bg-ink" : "h-full bg-fail/20 pb-2"
-              )}
-              style={
-                check.outcome === "healthy"
-                  ? { height: `${Math.max(2, (check.latencyMs / slowest) * 100)}%` }
-                  : undefined
-              }
+              className="trail-reveal absolute inset-y-4 right-18 left-3 ml-auto flex md:right-32"
+              style={{ maxWidth: `${shown.length * 2.5}rem` }}
             >
-              {check.outcome === "healthy" ? null : (
-                <Cross className="w-full max-w-3" />
-              )}
+              <Trace
+                readings={shown.map(({ outcome, latencyMs }, index) => ({
+                  x: index + 0.5,
+                  height: outcome === "healthy" ? latencyMs / slowest : null
+                }))}
+                span={shown.length}
+                apart={1}
+                wide={1}
+                className="absolute inset-0"
+              />
+              {shown.map(({ id }) => (
+                <span
+                  key={id}
+                  className="relative h-full flex-1"
+                  onPointerEnter={() => setActive(id)}
+                >
+                  {active === id ? (
+                    <span className="absolute inset-y-0 left-1/2 w-px bg-ink" />
+                  ) : null}
+                </span>
+              ))}
             </span>
-          </span>
-        ))}
+          </ChartPaper>
+          <Needle />
+        </div>
       </div>
       <figcaption className="mt-3 text-sm text-ink-soft">
-        Last {shown.length} checks, oldest first. Taller bars took longer; the
-        tallest is {slowest.toLocaleString()} ms. A cross is a failed check.
+        Last {shown.length} checks, oldest first. Taller peaks took longer; the
+        tallest is {slowest.toLocaleString()} ms. A red swing is a failed check.
       </figcaption>
     </figure>
   );
 }
+
+/** The end of the recorder, where the paper comes from. */
+const Needle = () => (
+  <span aria-hidden>
+    <span className="absolute -inset-y-2 right-0 w-8 rounded-lg bg-recorder shadow-[inset_0_1px_0_rgb(255_255_255/0.25)] md:-inset-y-3 md:w-14 md:rounded-xl" />
+    {["top-1 md:top-0", "bottom-1 md:bottom-0"].map((place) => (
+      <span
+        key={place}
+        className={clsx(
+          "absolute right-3 size-2 rounded-full bg-[#9a9dba] shadow-[inset_0_-1px_1px_rgb(23_20_58/0.5)] md:right-6",
+          place
+        )}
+      />
+    ))}
+    {/* As far down as the line the needle rests on. */}
+    <span className="absolute top-[calc((100%-2rem)*0.7+1rem)] right-4 h-1 w-14 -translate-y-1/2 rounded-full bg-[#9a9dba] md:right-7 md:w-25">
+      <span className="absolute top-1/2 -left-1 size-2.5 -translate-y-1/2 rounded-full bg-pupil" />
+      <span className="absolute top-1/2 right-0 size-5 translate-x-1/2 -translate-y-1/2 rounded-full border-4 border-[#d3d6e6] bg-pupil md:size-7 md:border-[6px]" />
+    </span>
+  </span>
+);
 
 const COLLAPSED_ROWS = 8;
 

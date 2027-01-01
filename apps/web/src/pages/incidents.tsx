@@ -7,7 +7,7 @@ import { describeError } from "../api/client";
 import type { IncidentPage, Workspace } from "../api/contracts";
 import { incidentsQuery } from "../api/queries";
 import { Button } from "../ui/button";
-import { PageHeader, rowsClass } from "../ui/page";
+import { PageHeader } from "../ui/page";
 import { Suspect } from "../ui/suspect";
 import { dateTime, duration } from "../ui/time";
 import { Landscape, type Picture } from "./landscape";
@@ -78,7 +78,7 @@ export function IncidentsPage({ workspace }: { workspace: Workspace }) {
           </div>
         </div>
       ) : (
-        <ul className={`${rowsClass} mt-6`}>
+        <ul className={`${billsClass} mt-6 md:gap-5`}>
           {incidents.map((incident) => (
             <LedgerRow
               key={incident.id}
@@ -159,6 +159,7 @@ const lasted = ({ status, startedAt, recoveredAt }: Incident) =>
     ? null
     : Date.parse(recoveredAt) - Date.parse(startedAt);
 
+/** An incident as a bill: what it cost in time, and whether it is settled. */
 function LedgerRow({
   incident,
   workspaceId,
@@ -173,53 +174,87 @@ function LedgerRow({
   const length = lasted(incident);
 
   return (
-    <li className="border-b border-line">
+    <li>
       <Link
         to="/w/$workspaceId/incidents/$incidentId"
         params={{ workspaceId, incidentId: String(id) }}
-        className="-mx-4 grid items-center gap-x-10 gap-y-4 rounded-lg px-4 py-6 hover:bg-hover md:grid-cols-[13rem_minmax(0,1fr)_minmax(0,1.2fr)] md:py-8"
+        className={billLink}
       >
-        <span className="poster text-title">
-          {open ? (
-            <span className="text-fail">Still failing</span>
-          ) : length === null ? (
-            <span className="text-ink-soft">Recovered</span>
-          ) : (
-            <>
-              <span className="sr-only">Failed for </span>
-              {duration(length)}
-            </>
-          )}
-        </span>
-        <span>
-          <span className="block text-lg font-semibold wrap-anywhere">
-            {endpoint.name}
-          </span>
-          <time dateTime={startedAt} className="block text-ink-soft">
-            {dateTime(startedAt)}
-          </time>
-        </span>
-        <span aria-hidden className="block h-10">
-          {open || length !== null ? (
-            <span
-              className={clsx(
-                "block h-full min-w-1 rounded-r-sm border-l-[3px] border-fail",
-                open ? "bg-fail mask-r-from-30%" : "bg-fail/35"
+        <span className="torn grid bg-paper pb-4 text-print md:grid-cols-[14rem_minmax(0,1fr)_auto]">
+          <span className="flex items-center justify-between gap-4 border-dashed border-print/40 px-5 pt-5 md:border-r-2 md:px-7 md:py-7">
+            <span className="poster text-title">
+              {length === null ? (
+                open ? (
+                  "Still counting"
+                ) : (
+                  "Not recorded"
+                )
+              ) : (
+                <>
+                  <span className="sr-only">Failed for </span>
+                  {duration(length)}
+                </>
               )}
-              style={{
-                width: open ? "100%" : `${((length ?? 0) / longest) * 85}%`
-              }}
-            />
-          ) : null}
+            </span>
+            <Settled open={open} className="md:hidden" />
+          </span>
+          <span className="min-w-0 px-5 py-4 md:px-7 md:py-6">
+            <span className="block text-lg font-semibold wrap-anywhere">
+              {endpoint.name}
+            </span>
+            <time
+              dateTime={startedAt}
+              className="mt-1 block font-print text-sm text-print/75"
+            >
+              {dateTime(startedAt)}
+            </time>
+            {open || length !== null ? (
+              <span
+                aria-hidden
+                className={clsx(
+                  "mt-4 block h-2 min-w-1 bg-stamp",
+                  open && "mask-r-from-40%"
+                )}
+                style={{
+                  width: open ? "100%" : `${((length ?? 0) / longest) * 100}%`
+                }}
+              />
+            ) : null}
+          </span>
+          <span className="hidden items-center px-7 md:flex">
+            <Settled open={open} />
+          </span>
         </span>
       </Link>
     </li>
   );
 }
 
-/** A short row, for lists inside other pages. */
+const billLink =
+  "paper-shadow block rounded-sm transition-[translate] duration-200 ease-out motion-safe:hover:-translate-y-1";
+
+/** The stamp on a bill. */
+const Settled = ({
+  open,
+  className
+}: {
+  open: boolean;
+  className?: string;
+}) => (
+  <span
+    className={clsx(
+      "shrink-0 -rotate-4 rounded-md border-[3px] px-3 py-1 text-lg leading-tight font-semibold",
+      open ? "border-stamp text-stamp" : "border-print/65 text-print/75",
+      className
+    )}
+  >
+    {open ? "Still failing" : "Recovered"}
+  </span>
+);
+
+/** A small bill, for lists inside other pages. */
 export function IncidentRow({
-  incident: { id, status, startedAt, recoveredAt, endpoint },
+  incident,
   workspaceId,
   named = true
 }: {
@@ -228,34 +263,44 @@ export function IncidentRow({
   /** False where every row is about the same endpoint. */
   named?: boolean;
 }) {
+  const { id, status, startedAt, endpoint } = incident;
+  const length = lasted(incident);
+
   return (
-    <li className="border-b border-line">
+    <li>
       <Link
         to="/w/$workspaceId/incidents/$incidentId"
         params={{ workspaceId, incidentId: String(id) }}
-        className="-mx-4 grid gap-x-8 gap-y-1 rounded-lg px-4 py-5 hover:bg-hover md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)]"
+        className={billLink}
       >
-        {named ? (
-          <span className="text-lg font-semibold wrap-anywhere">
-            {endpoint.name}
+        <span className="torn flex flex-wrap items-center justify-between gap-x-6 gap-y-3 bg-paper px-5 pt-4 pb-7 text-print">
+          <span className="min-w-0">
+            {named ? (
+              <span className="block text-lg font-semibold wrap-anywhere">
+                {endpoint.name}
+              </span>
+            ) : null}
+            <time
+              dateTime={startedAt}
+              className={
+                named
+                  ? "font-print text-sm text-print/75"
+                  : "block text-lg font-semibold"
+              }
+            >
+              {dateTime(startedAt)}
+            </time>
           </span>
-        ) : null}
-        <time
-          dateTime={startedAt}
-          className={named ? "text-ink-soft" : "text-lg font-semibold"}
-        >
-          {dateTime(startedAt)}
-        </time>
-        {status === "open" ? (
-          <span className="font-medium text-fail">Still failing</span>
-        ) : (
-          <span className="text-ink-soft">
-            {recoveredAt
-              ? `Failed for ${duration(Date.parse(recoveredAt) - Date.parse(startedAt))}`
-              : "Recovered"}
-          </span>
-        )}
+          {length === null ? (
+            <Settled open={status === "open"} />
+          ) : (
+            <span className="font-print">{`Failed for ${duration(length)}`}</span>
+          )}
+        </span>
       </Link>
     </li>
   );
 }
+
+/** For a list of bills. */
+export const billsClass = "grid gap-4";

@@ -51,7 +51,15 @@ export function incidentReceipt(
   const commit = (
     linked?.kind === "run" ? linked.run.headSha : linked?.commitSha
   )?.slice(0, 7);
-  const lead = closestLinked(rows, associated, failure);
+  const leads = linkedBefore(rows, associated, failure);
+  const lead = leads.at(-1);
+  // When several fit equally well, none of them is singled out.
+  const unclear =
+    leads.length > 1 &&
+    [
+      investigation.correlation,
+      investigation.workflowEvidence.association
+    ].some(({ outcome }) => outcome === "ambiguous");
 
   return [
     { kind: "title", text: "COMMITOPSY" },
@@ -103,9 +111,13 @@ export function incidentReceipt(
           {
             kind: "item",
             left: "Check first",
-            right: offset(lead.at - failure),
             strong: true,
-            note: nameOf(lead.row)
+            ...(unclear
+              ? {
+                  right: `${leads.length} deployments`,
+                  note: "Too close to call"
+                }
+              : { right: offset(lead.at - failure), note: nameOf(lead.row) })
           } as const
         ]
       : []),
@@ -130,10 +142,10 @@ const nameOf = (row: EvidenceRow) =>
       : "Deployment";
 
 /**
- * Where to start looking: of the deployments linked to the failure, the last
- * one before it. That is an order to read in, not a cause.
+ * Where to start looking: the deployments linked to the failure that came
+ * before it, oldest first. That is an order to read in, not a cause.
  */
-const closestLinked = (
+const linkedBefore = (
   rows: EvidenceRow[],
   associated: Set<string>,
   failure: number
@@ -147,8 +159,7 @@ const closestLinked = (
         ? [{ row, at: row.end }]
         : []
     )
-    .toSorted((left, right) => left.at - right.at)
-    .at(-1);
+    .toSorted((left, right) => left.at - right.at);
 
 const lastState = (row: EvidenceRow) => {
   const state =

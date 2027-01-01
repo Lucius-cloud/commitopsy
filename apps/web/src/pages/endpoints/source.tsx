@@ -1,21 +1,78 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useState } from "react";
+import clsx from "clsx";
+import { Fragment, useState } from "react";
 import { toast } from "sonner";
 
 import { describeError } from "../../api/client";
-import type { Endpoint, Workspace } from "../../api/contracts";
+import type {
+  DeploymentSource,
+  Endpoint,
+  Workspace
+} from "../../api/contracts";
 import {
   deploymentSourcesQuery,
   githubCatalogQuery,
   removeDeploymentSource
 } from "../../api/queries";
+import { Barcode } from "../../paper/receipt";
 import { Button } from "../../ui/button";
 import { Dialog } from "../../ui/dialog";
-import { Fact, Facts } from "../../ui/facts";
 import { Section } from "../../ui/page";
 import { dateTime } from "../../ui/time";
 import { repositoryChoices, SourceForm } from "./source-form";
+
+/** Where changes are shipped from and to. Its barcode is the date of its start. */
+function ShippingLabel({ source }: { source: DeploymentSource }) {
+  const part = (name: string, value: string, className?: string) => (
+    <div className={clsx("min-w-0 px-4 py-3 md:px-5", className)}>
+      <dt className="font-print text-sm">{name}</dt>
+      <dd className="mt-1 text-lg font-semibold wrap-anywhere">
+        {value.split("/").map((piece, index) => (
+          <Fragment key={index}>
+            {index > 0 ? (
+              <>
+                /<wbr />
+              </>
+            ) : null}
+            {piece}
+          </Fragment>
+        ))}
+      </dd>
+    </div>
+  );
+
+  return (
+    <div className="paper-shadow max-w-xl -rotate-[0.6deg]">
+      <div className="rounded-lg bg-paper p-2 text-print">
+        <dl className="grid rounded-sm border-2 border-print sm:grid-cols-2">
+          {part("Repository", source.repositoryFullName, "sm:col-span-2")}
+          {part(
+            "Production workflow",
+            source.productionWorkflowPath ?? "Not chosen",
+            "border-t-2 border-print"
+          )}
+          <div className="min-w-0 border-t-2 border-print bg-print px-4 py-3 text-paper sm:border-l-2 md:px-5">
+            <dt className="font-print text-sm">Environment</dt>
+            <dd className="poster mt-1 text-title wrap-anywhere">
+              {source.environment}
+            </dd>
+          </div>
+          <div className="border-t-2 border-print px-4 py-3 sm:col-span-2 md:px-5">
+            <dt className="font-print text-sm">In use since</dt>
+            <dd className="mt-1 flex flex-wrap items-end justify-between gap-x-6 gap-y-3 text-lg font-semibold">
+              {dateTime(source.createdAt)}
+              <Barcode
+                value={source.createdAt.slice(0, 10).replaceAll("-", "")}
+                className="h-12 w-48 sm:-mt-6"
+              />
+            </dd>
+          </div>
+        </dl>
+      </div>
+    </div>
+  );
+}
 
 export function SourceSection({
   workspace,
@@ -61,16 +118,10 @@ export function SourceSection({
       {sources.data ? (
         <>
           {current ? (
-            <Facts narrow>
-              <Fact name="Repository">{current.repositoryFullName}</Fact>
-              <Fact name="Production workflow">
-                {current.productionWorkflowPath ?? "Not chosen"}
-              </Fact>
-              <Fact name="Environment">{current.environment}</Fact>
-              <Fact name="In use since">{dateTime(current.createdAt)}</Fact>
-            </Facts>
+            <ShippingLabel source={current} />
           ) : (
-            <p className="text-lg font-semibold">
+            // A label nobody has filled in.
+            <p className="flex min-h-44 max-w-xl items-center rounded-lg border-2 border-dashed border-line-strong px-6 text-lg font-semibold text-balance">
               None. Incidents here can’t be compared with changes.
             </p>
           )}
@@ -83,7 +134,9 @@ export function SourceSection({
             )
           ) : github.isError ? (
             <div role="alert" className="mt-5">
-              <p>Your repositories couldn’t load. {describeError(github.error)}</p>
+              <p>
+                Your repositories couldn’t load. {describeError(github.error)}
+              </p>
               <Button
                 className="mt-3"
                 pending={github.isFetching}
@@ -167,7 +220,9 @@ export function SourceSection({
       <Dialog
         open={dialog === "edit"}
         onClose={close}
-        title={current ? "Change deployment source" : "Choose deployment source"}
+        title={
+          current ? "Change deployment source" : "Choose deployment source"
+        }
         description="This applies from now on. Earlier incidents keep the source they had."
       >
         <SourceForm

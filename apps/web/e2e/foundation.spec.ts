@@ -468,7 +468,7 @@ test("without 3D the receipt lies flat on the page", async ({ page }) => {
   });
   await stub(page, signedOut);
   await page.goto("/");
-  await expect(page.locator("main canvas")).toHaveCount(0);
+  await expect(page.locator("main canvas:not([data-flat])")).toHaveCount(0);
   await expect(page.getByText("No refunds on Friday deploys")).toBeVisible();
 });
 
@@ -621,6 +621,44 @@ test("a click on the ground makes a wave that ends", async ({ page }) => {
   await expectRest(page);
 });
 
+for (const reducedMotion of ["no-preference", "reduce"] as const) {
+  test(`visitors can break a service and roll it back, motion: ${reducedMotion}`, async ({
+    page
+  }) => {
+    const errors: string[] = [];
+    page.on("pageerror", ({ message }) => errors.push(message));
+    await page.emulateMedia({ reducedMotion });
+    await countFrames(page);
+    await stub(page, signedOut);
+    await page.goto("/");
+
+    const watch = page.getByRole("region", { name: "The needle knows first" });
+    await watch.scrollIntoViewIfNeeded();
+    await expect(watch.locator("canvas")).toHaveCSS("opacity", "1", {
+      timeout: 20_000
+    });
+    await watch.getByRole("button", { name: "Deploy on a Friday" }).focus();
+    await page.keyboard.press("Enter");
+    await expect(watch.getByRole("status")).toHaveText(
+      "Two in a row. That’s an incident.",
+      { timeout: 20_000 }
+    );
+    const { violations } = await new AxeBuilder({ page })
+      .include("#watch")
+      .analyze();
+    expect(violations.map(({ id, nodes }) => [id, nodes[0]?.html])).toEqual([]);
+
+    // The button keeps its focus, so the same key undoes it.
+    await page.keyboard.press("Enter");
+    await expect(watch.getByRole("status")).toHaveText(
+      "Two in a row. Incident closed.",
+      { timeout: 20_000 }
+    );
+    await expectRest(page);
+    expect(errors).toEqual([]);
+  });
+}
+
 test("the stamp leaves its ink on the wall, then rests", async ({ page }) => {
   test.skip(await drawsInSoftware(page), "There is no graphics card");
   const errors: string[] = [];
@@ -669,9 +707,11 @@ test("the guide leads through the page and can be sent away", async ({
   await moth.focus();
   await expect(shoo).toBeVisible();
   await page.keyboard.press("Enter");
-  await expect(moth).toHaveAccessibleName(/Pick one/, { timeout: 15_000 });
+  await expect(moth).toHaveAccessibleName(/big yellow button/, {
+    timeout: 15_000
+  });
   await expect(
-    page.getByRole("heading", { name: "Who broke checkout?" })
+    page.getByRole("heading", { name: "The needle knows first" })
   ).toBeInViewport();
   await expectRest(page);
 
@@ -704,7 +744,9 @@ test("a first tap opens the guide's note, a second moves on", async ({
   await expect(shoo).toBeVisible();
   await expect(moth).toHaveAccessibleName(/Tear off the receipt/);
   await moth.tap();
-  await expect(moth).toHaveAccessibleName(/Pick one/, { timeout: 15_000 });
+  await expect(moth).toHaveAccessibleName(/big yellow button/, {
+    timeout: 15_000
+  });
   await context.close();
 });
 

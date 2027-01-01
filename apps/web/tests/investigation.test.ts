@@ -71,6 +71,23 @@ describe("the receipt", () => {
     expect(print(unlinked)).not.toMatch(/Check first/);
   });
 
+  it("singles out no deployment when several fit equally well", () => {
+    const text = print(
+      withRuns([run({ deployments: [] })], {
+        deploymentStatuses: [
+          deploymentStatus(),
+          deploymentStatus({ id: 32, deploymentId: "7002", occurredAt: at(-2) })
+        ],
+        correlation: {
+          outcome: "ambiguous",
+          reason: "multiple_deployments",
+          deploymentIds: ["7001", "7002"]
+        }
+      })
+    );
+    expect(text).toMatch(/Check first +2 deployments\n +Too close to call/);
+  });
+
   it("says so when nothing was recorded, and never makes up a commit", () => {
     const value = withRuns([], { deploymentStatuses: [] });
     const lines = incidentReceipt(value, buildRows(value), Date.parse(at(30)));
