@@ -53,7 +53,7 @@ export function LandingPage() {
         <Example />
         <Setup />
         <section className="wall">
-          <Teeth className="bg-[#f6f6fc]" />
+          <Teeth className="bg-sky-copy" />
           <StampingWall>
             <div className="mx-auto max-w-7xl px-4 py-24 md:px-8 md:py-36">
               <h2 className="poster text-poster">
@@ -114,7 +114,7 @@ const SETUP = [
 /** Three tickets from one roll, still joined, because the order matters. */
 function Setup() {
   return (
-    <section aria-labelledby="setup-title" className="overflow-clip">
+    <section aria-labelledby="setup-title" className="sky-copy overflow-clip">
       <Teeth className="bg-pink-copy" />
       <div className="mx-auto max-w-7xl px-4 py-24 md:px-8 md:py-32">
         <h2 id="setup-title" className="poster max-w-[14ch] text-poster">

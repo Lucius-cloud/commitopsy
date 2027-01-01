@@ -17,7 +17,7 @@ import {
   primaryClass,
   secondaryClass
 } from "../ui/button";
-import { panelClass, Section } from "../ui/page";
+import { afterTop, panelClass, Section } from "../ui/page";
 import { Quips } from "../ui/quips";
 import { dateTime, duration } from "../ui/time";
 import { Words } from "../ui/words";
@@ -30,6 +30,7 @@ import {
   describeHealth,
   describeIncidents,
   headline,
+  overviewArea,
   remarks,
   type Lane
 } from "./overview-model";
@@ -63,6 +64,7 @@ export function OverviewPage({ workspace }: { workspace: Workspace }) {
         workspaceId={workspace.id}
         endpoints={endpoints.data}
         incidents={incidents.data?.incidents}
+        area={overviewArea(incidents.data)}
       >
         <h1 className="poster max-w-3xl text-hero">
           <Words key={title}>{title}</Words>
@@ -83,7 +85,7 @@ export function OverviewPage({ workspace }: { workspace: Workspace }) {
         ) : null}
       </WorkspaceLandscape>
 
-      <div className="mt-10 md:mt-14">
+      <div className={afterTop}>
         {latest ? (
           <LeadUp workspaceId={workspace.id} incidentId={String(latest.id)} />
         ) : null}
@@ -247,7 +249,7 @@ function LeadUp({
   return (
     <section
       aria-labelledby="lead-up"
-      className={`${panelClass} mb-14 px-5 pt-6 pb-6 md:px-8`}
+      className={`${panelClass} my-10 px-5 pt-6 pb-6 md:my-14 md:px-8`}
     >
       <h2 id="lead-up" className="mb-6 text-xl font-semibold wrap-anywhere">
         {rows.length > 0

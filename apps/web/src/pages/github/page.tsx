@@ -21,7 +21,13 @@ import {
 import { Button, controlClass, secondaryClass } from "../../ui/button";
 import { Fact, Facts } from "../../ui/facts";
 import { Field, inputClass } from "../../ui/field";
-import { PageHeader, PageTop, rowsClass, Section } from "../../ui/page";
+import {
+  afterTop,
+  PageHeader,
+  PageTop,
+  rowsClass,
+  Section
+} from "../../ui/page";
 import { dateTime } from "../../ui/time";
 import { Comparison } from "./comparison";
 import { ConnectButton } from "./connect-button";
@@ -42,7 +48,7 @@ export function GithubPage({ workspace }: { workspace: Workspace }) {
   return (
     <div className="pb-10 md:pb-16">
       <title>{`GitHub – ${workspace.name} – Commitopsy`}</title>
-      <PageTop>
+      <PageTop area="github">
         <PageHeader
           title="GitHub"
           action={
@@ -56,64 +62,66 @@ export function GithubPage({ workspace }: { workspace: Workspace }) {
         </PageHeader>
       </PageTop>
 
-      {installations === undefined ? (
-        query.isError ? (
-          <div role="alert">
-            <p>{describeError(query.error)}</p>
-            <Button
-              className="mt-3"
-              pending={query.isFetching}
-              onClick={() => void query.refetch()}
-            >
-              Try again
-            </Button>
-          </div>
+      <div className={afterTop}>
+        {installations === undefined ? (
+          query.isError ? (
+            <div role="alert" className="pt-10">
+              <p>{describeError(query.error)}</p>
+              <Button
+                className="mt-3"
+                pending={query.isFetching}
+                onClick={() => void query.refetch()}
+              >
+                Try again
+              </Button>
+            </div>
+          ) : (
+            <p role="status" className="pt-10 text-ink-soft">
+              Loading…
+            </p>
+          )
+        ) : installations === null ? (
+          <>
+            <Empty title="GitHub isn’t set up on this server">
+              Whoever runs this server needs to configure the GitHub App before
+              a workspace can connect.
+            </Empty>
+            <Comparison />
+          </>
+        ) : installations.length === 0 ? (
+          <>
+            <Empty title="No GitHub account is connected">
+              {canManage
+                ? "Without one, incidents can’t be compared with changes. You choose on GitHub which repositories Commitopsy can see."
+                : "Ask a workspace owner or admin to connect one."}
+              {canManage ? (
+                <span className="mt-5 block">
+                  <ConnectButton workspaceId={workspace.id} />
+                </span>
+              ) : null}
+            </Empty>
+            <Comparison />
+          </>
         ) : (
-          <p role="status" className="text-ink-soft">
-            Loading…
-          </p>
-        )
-      ) : installations === null ? (
-        <>
-          <Empty title="GitHub isn’t set up on this server">
-            Whoever runs this server needs to configure the GitHub App before a
-            workspace can connect.
-          </Empty>
-          <Comparison />
-        </>
-      ) : installations.length === 0 ? (
-        <>
-          <Empty title="No GitHub account is connected">
-            {canManage
-              ? "Without one, incidents can’t be compared with changes. You choose on GitHub which repositories Commitopsy can see."
-              : "Ask a workspace owner or admin to connect one."}
-            {canManage ? (
-              <span className="mt-5 block">
-                <ConnectButton workspaceId={workspace.id} />
-              </span>
-            ) : null}
-          </Empty>
-          <Comparison />
-        </>
-      ) : (
-        <>
-          <EndpointSources workspaceId={workspace.id} />
-          {installations.map((installation) => (
-            <Installation
-              key={installation.installationId}
-              installation={installation}
-              workspaceId={workspace.id}
-              canManage={canManage}
-            />
-          ))}
-        </>
-      )}
+          <>
+            <EndpointSources workspaceId={workspace.id} />
+            {installations.map((installation) => (
+              <Installation
+                key={installation.installationId}
+                installation={installation}
+                workspaceId={workspace.id}
+                canManage={canManage}
+              />
+            ))}
+          </>
+        )}
+      </div>
     </div>
   );
 }
 
 const Empty = ({ title, children }: { title: string; children: ReactNode }) => (
-  <div className="border-t border-line py-10">
+  <div className="border-t border-line py-10 md:py-14">
     <p className="text-xl font-semibold">{title}</p>
     <div className="mt-2 max-w-xl text-lg text-ink-soft">{children}</div>
   </div>

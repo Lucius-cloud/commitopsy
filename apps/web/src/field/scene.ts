@@ -213,14 +213,14 @@ export function createField(
     const token = (name: string) => style.getPropertyValue(`--${name}`).trim();
     const night = style.colorScheme.includes("dark");
 
-    colors.post.set(night ? "#332e5e" : "#e8e7f3");
-    colors.high.set(night ? "#aaa5d6" : "#a19ec4");
+    colors.post.set(token("post"));
+    colors.high.set(token("post-high"));
     // On a dark page the text colours would look washed out on a solid shape.
     colors.trail.set(night ? "#3f7dff" : token("trail"));
-    colors.fail.set(night ? "#e03a20" : token("fail"));
+    colors.fail.set(token("post-fail"));
     floorColor.color.copy(colors.post).multiplyScalar(0.25);
     fog.color.set(token("surface"));
-    sky.groundColor.set(night ? "#4a4480" : "#c2c0da");
+    sky.groundColor.set(token("post-shade"));
     sky.intensity = night ? 2.3 : 2.05;
     key.intensity = night ? 3.2 : 2.2;
     repaint = true;
@@ -485,6 +485,9 @@ export function createField(
     wake();
   });
   theme.observe(document.documentElement, { attributeFilter: ["data-theme"] });
+  // The sheet it is drawn on can change its colour.
+  const sheet = canvas.closest("[data-sheet]");
+  if (sheet) theme.observe(sheet, { attributeFilter: ["data-area"] });
 
   return {
     setShape: (next) => {

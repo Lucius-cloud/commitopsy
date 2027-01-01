@@ -575,6 +575,54 @@ const expectRest = async (page: Page) => {
   }).toPass({ timeout: 25_000 });
 };
 
+test("every area has its colour, and the overview turns dark when something fails", async ({
+  page
+}) => {
+  await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
+  const color = (area: string) =>
+    page.locator(`[data-sheet][data-area="${area}"] > div`).first();
+  const tab = page.getByRole("link", { name: "Overview", exact: true });
+
+  const [, , failing] = screens.find(([name]) => name === "failing workspace")!;
+  let api = failing;
+  await stub(page, {});
+  await page.route("**/api/**", (route) => {
+    const request = route.request();
+    const [status, json] = api[
+      `${request.method()} ${new URL(request.url()).pathname}`
+    ] ?? [404, { error: "not_found" }];
+    return route.fulfill({ status, json });
+  });
+
+  await page.goto(`/w/${WORKSPACE_ID}`);
+  await expect(color("trouble")).toHaveCSS("background-color", "rgb(29, 24, 89)");
+  await expect(tab).toHaveAttribute("data-area", "trouble");
+
+  api = {
+    ...failing,
+    [`GET ${base}/incidents`]: [
+      200,
+      { incidents: [], page: { limit: 100, hasMore: false, nextCursor: null } }
+    ]
+  };
+  await page.reload();
+  await expect(color("calm")).toHaveCSS("background-color", "rgb(255, 198, 26)");
+  await expect(tab).toHaveAttribute("data-area", "calm");
+
+  for (const [name, area, background] of [
+    ["Incidents", "incidents", "rgb(255, 171, 189)"],
+    ["Endpoints", "endpoints", "rgb(142, 226, 172)"],
+    ["GitHub", "github", "rgb(154, 214, 255)"]
+  ] as const) {
+    const link = page
+      .getByRole("navigation")
+      .getByRole("link", { name, exact: true });
+    await link.click();
+    await expect(color(area)).toHaveCSS("background-color", background);
+    await expect(link).toHaveAttribute("data-area", area);
+  }
+});
+
 test("the overview draws its health checks, then rests", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", ({ message }) => errors.push(message));

@@ -1,12 +1,14 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, Outlet, useNavigate } from "@tanstack/react-router";
 import clsx from "clsx";
 import { ChevronsUpDown } from "lucide-react";
 import { toast } from "sonner";
 
 import type { Me, Workspace } from "../api/contracts";
-import { signOut } from "../api/queries";
+import { recentIncidentsQuery, signOut } from "../api/queries";
 import { Guide, useLeaflet } from "../guide/leaflet";
+import { overviewArea } from "../pages/overview-model";
+import type { Area } from "../ui/band";
 import { Button } from "../ui/button";
 import { Logo } from "../ui/logo";
 import {
@@ -23,11 +25,18 @@ import {
 import { setTheme, useTheme, type ThemeChoice } from "../ui/theme";
 
 const navLinkClass =
-  "flex min-h-11 items-center rounded-lg px-1.5 text-sm font-medium text-ink-soft " +
+  "relative isolate flex min-h-11 items-center px-1.5 text-sm font-medium text-ink-soft " +
   "min-[375px]:px-2.5 min-[375px]:text-base " +
-  "transition-colors duration-150 hover:text-ink sm:px-4 lg:min-h-10 " +
-  // The highlighter from the receipts.
-  "aria-[current=page]:bg-marker aria-[current=page]:text-print";
+  "transition-colors duration-150 hover:text-ink aria-[current=page]:text-ink sm:px-4 lg:h-16";
+
+/** The index tab of the page's sheet, in the same colour and joined to it. */
+const tab = (area: Area | undefined) => ({
+  className: clsx(
+    "before:absolute before:inset-0 before:-z-10 before:rounded-t-lg lg:before:top-2.5",
+    area ? "before:bg-surface" : "before:bg-hover"
+  ),
+  "data-area": area
+});
 
 export function Shell({
   me,
@@ -39,6 +48,11 @@ export function Shell({
   current: Workspace | undefined;
 }) {
   const leaflet = useLeaflet();
+  // Only what the overview has loaded, for the colour of its tab.
+  const recent = useQuery({
+    ...recentIncidentsQuery(current?.id ?? ""),
+    enabled: false
+  });
 
   return (
     <>
@@ -73,13 +87,14 @@ export function Shell({
           {current ? (
             <nav
               aria-label="Workspace"
-              className="order-last flex w-full justify-between pb-2 sm:justify-start sm:gap-x-1 lg:order-none lg:ml-auto lg:w-auto lg:pb-0"
+              className="order-last flex w-full justify-between sm:justify-start sm:gap-x-1 lg:order-none lg:ml-auto lg:w-auto"
             >
               <Link
                 to="/w/$workspaceId"
                 params={{ workspaceId: current.id }}
                 activeOptions={{ exact: true }}
                 className={navLinkClass}
+                activeProps={tab(overviewArea(recent.data))}
               >
                 Overview
               </Link>
@@ -87,6 +102,7 @@ export function Shell({
                 to="/w/$workspaceId/incidents"
                 params={{ workspaceId: current.id }}
                 className={navLinkClass}
+                activeProps={tab("incidents")}
               >
                 Incidents
               </Link>
@@ -94,6 +110,7 @@ export function Shell({
                 to="/w/$workspaceId/endpoints"
                 params={{ workspaceId: current.id }}
                 className={navLinkClass}
+                activeProps={tab("endpoints")}
               >
                 Endpoints
               </Link>
@@ -101,6 +118,7 @@ export function Shell({
                 to="/w/$workspaceId/github"
                 params={{ workspaceId: current.id }}
                 className={navLinkClass}
+                activeProps={tab("github")}
               >
                 GitHub
               </Link>

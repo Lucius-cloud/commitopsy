@@ -5,6 +5,7 @@ import { PinLabel } from "../field/pin-label";
 import type { FieldShape } from "../field/scene";
 import { useField } from "../field/use-field";
 import { landscapeSettings } from "../field/view";
+import { Band, type Area } from "../ui/band";
 import { Player, type PlayerMark } from "../ui/player";
 import { clock } from "../ui/time";
 import { ROWS, type Span } from "./landscape-model";
@@ -30,11 +31,13 @@ export interface Picture {
  * moment can be gone back to. The page says the same in words further down.
  */
 export function Landscape({
+  area,
   children,
   span,
   draw,
   player
 }: {
+  area: Area | undefined;
   children: ReactNode;
   /** Left out while loading. The space is held. */
   span: Span | undefined;
@@ -76,58 +79,57 @@ export function Landscape({
   }, [scene, picture]);
 
   return (
-    <div
-      data-guide="landscape"
-      className="relative ml-[calc(50%-50cqw)] w-[100cqw] overflow-clip"
-    >
-      <canvas
-        ref={canvas}
-        aria-hidden
-        className={clsx(
-          "absolute inset-0 size-full transition-opacity duration-500 ease-out",
-          "mask-b-from-82% mask-b-to-98%",
-          ready && picture ? "opacity-100" : "opacity-0"
-        )}
-      />
-      {picture?.signs.map(({ key, text: said, tone }, index) => (
-        <span
-          key={key}
-          ref={(element) => {
-            signs.current[index] = element;
-          }}
+    <Band area={area}>
+      <div data-guide="landscape" className="relative overflow-clip">
+        <canvas
+          ref={canvas}
           aria-hidden
-          className="pointer-events-none absolute top-0 left-0"
-        >
-          <PinLabel shown={ready} tone={tone}>
-            {said}
-          </PinLabel>
-        </span>
-      ))}
-      <div className="relative mx-auto max-w-7xl px-4 md:px-8">
-        <div ref={text} className="pt-8 pb-6 md:pt-12">
-          {children}
+          className={clsx(
+            "absolute inset-0 size-full transition-opacity duration-500 ease-out",
+            "mask-b-from-82% mask-b-to-98%",
+            ready && picture ? "opacity-100" : "opacity-0"
+          )}
+        />
+        {picture?.signs.map(({ key, text: said, tone }, index) => (
+          <span
+            key={key}
+            ref={(element) => {
+              signs.current[index] = element;
+            }}
+            aria-hidden
+            className="pointer-events-none absolute top-0 left-0"
+          >
+            <PinLabel shown={ready} tone={tone}>
+              {said}
+            </PinLabel>
+          </span>
+        ))}
+        <div className="relative mx-auto max-w-7xl px-4 md:px-8">
+          <div ref={text} className="pt-8 pb-6 md:pt-12">
+            {children}
+          </div>
+          <div className="h-88 md:h-[clamp(20rem,46svh,28rem)]" />
+          {player && span ? (
+            <Player
+              label={player.label}
+              valueText={clock(moment)}
+              bubble={
+                chosen === null
+                  ? "Drag to rewind"
+                  : moment === end && player.live
+                    ? "Now"
+                    : clock(moment)
+              }
+              axis={[span.start, span.end]}
+              range={[span.start, span.end]}
+              step={60_000}
+              value={moment}
+              marks={player.marks}
+              onSeek={setChosen}
+            />
+          ) : null}
         </div>
-        <div className="h-88 md:h-[clamp(20rem,46svh,28rem)]" />
-        {player && span ? (
-          <Player
-            label={player.label}
-            valueText={clock(moment)}
-            bubble={
-              chosen === null
-                ? "Drag to rewind"
-                : moment === end && player.live
-                  ? "Now"
-                  : clock(moment)
-            }
-            axis={[span.start, span.end]}
-            range={[span.start, span.end]}
-            step={60_000}
-            value={moment}
-            marks={player.marks}
-            onSeek={setChosen}
-          />
-        ) : null}
       </div>
-    </div>
+    </Band>
   );
 }

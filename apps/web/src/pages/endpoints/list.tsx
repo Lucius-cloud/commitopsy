@@ -38,7 +38,7 @@ export function EndpointsPage({ workspace }: { workspace: Workspace }) {
   return (
     <div className="pb-10 md:pb-16">
       <title>{`Endpoints – ${workspace.name} – Commitopsy`}</title>
-      <PageTop>
+      <PageTop area="endpoints">
         <PageHeader
           title="Endpoints"
           action={canManage && endpoints?.length ? add : null}
@@ -50,7 +50,7 @@ export function EndpointsPage({ workspace }: { workspace: Workspace }) {
 
       {endpoints ? (
         endpoints.length === 0 ? (
-          <div className="border-t border-line py-10">
+          <div className="py-10 md:py-14">
             <p className="text-xl font-semibold">
               No endpoints are monitored yet
             </p>
@@ -63,7 +63,7 @@ export function EndpointsPage({ workspace }: { workspace: Workspace }) {
           </div>
         ) : (
           <>
-            <div data-guide="charts" className="relative border-t border-line">
+            <div data-guide="charts" className="relative pt-4 md:pt-8">
               <h2 className="sr-only">Every endpoint on the same clock</h2>
               <Signals
                 workspaceId={workspace.id}
@@ -84,7 +84,7 @@ export function EndpointsPage({ workspace }: { workspace: Workspace }) {
           </>
         )
       ) : query.isError ? (
-        <div role="alert">
+        <div role="alert" className="pt-10">
           <p>{describeError(query.error)}</p>
           <Button
             className="mt-3"
@@ -95,7 +95,7 @@ export function EndpointsPage({ workspace }: { workspace: Workspace }) {
           </Button>
         </div>
       ) : (
-        <p role="status" className="text-ink-soft">
+        <p role="status" className="pt-10 text-ink-soft">
           Loading…
         </p>
       )}

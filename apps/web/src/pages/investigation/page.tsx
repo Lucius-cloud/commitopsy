@@ -182,6 +182,7 @@ function Report({
     <article className="pb-8 md:pb-10">
       <title>{`${title} – Commitopsy`}</title>
       <Landscape
+        area="incidents"
         span={span}
         draw={draw}
         player={{ label: "Rewind this incident", marks }}

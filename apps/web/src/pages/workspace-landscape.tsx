@@ -1,6 +1,7 @@
 import { useCallback, useMemo, type ReactNode } from "react";
 
 import type { Endpoint, HealthCheck, IncidentPage } from "../api/contracts";
+import type { Area } from "../ui/band";
 import { Landscape, type Picture, type Sign } from "./landscape";
 import {
   columnAt,
@@ -19,9 +20,11 @@ export function WorkspaceLandscape({
   workspaceId,
   endpoints,
   incidents,
+  area,
   children
 }: {
   workspaceId: string;
+  area: Area | undefined;
   /** Left out while loading. */
   endpoints: Endpoint[] | undefined;
   incidents: IncidentPage["incidents"] | undefined;
@@ -71,6 +74,7 @@ export function WorkspaceLandscape({
 
   return (
     <Landscape
+      area={area}
       span={loaded ? known.span : undefined}
       draw={draw}
       player={

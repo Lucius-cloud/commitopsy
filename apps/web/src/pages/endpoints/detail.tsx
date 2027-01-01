@@ -143,7 +143,7 @@ function EndpointReport({
   return (
     <article className="pb-8 md:pb-10">
       <title>{`${endpoint.name} – Commitopsy`}</title>
-      <PageTop>
+      <PageTop area="endpoints">
         <Link
           to="/w/$workspaceId/endpoints"
           params={{ workspaceId: workspace.id }}
@@ -172,7 +172,7 @@ function EndpointReport({
         </div>
       </PageTop>
 
-      <section aria-label="Health now" className="pb-14">
+      <section aria-label="Health now" className="pt-10 pb-14 md:pt-14">
         {health.data && last ? (
           <ResponseChart checks={health.data.healthChecks}>{now}</ResponseChart>
         ) : (

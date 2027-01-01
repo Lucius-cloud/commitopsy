@@ -39,6 +39,11 @@
   --folder-front: #e9c07a;
   --backdrop: rgb(23 20 58 / 0.4);
   --shadow: 0 12px 32px rgb(23 20 58 / 0.14);
+  /* The posts of a landscape: low, high, and lit from below. */
+  --post: #e8e7f3;
+  --post-high: #a19ec4;
+  --post-shade: #c2c0da;
+  --post-fail: #c8321f;
 }
 
 [data-theme="dark"] {
@@ -59,23 +64,151 @@
   --folder-front: #3d3678;
   --backdrop: rgb(0 0 0 / 0.6);
   --shadow: 0 12px 32px rgb(0 0 0 / 0.45);
+  --post: #332e5e;
+  --post-high: #aaa5d6;
+  --post-shade: #4a4480;
+  --post-fail: #e03a20;
+}
+
+/*
+ * Signed in, every area is a copy from the same pad, so its colour says where
+ * you are. The overview turns to carbon paper while something is failing. In
+ * the dark theme these are the same colours at night.
+ */
+[data-area] {
+  --line: #17143a;
+  --line-strong: #17143a;
+  --ink: #17143a;
+  --ink-hover: #332e6b;
+  --fail: #a81a0a;
+  --trail: #1a3fb0;
+}
+
+[data-area="calm"] {
+  --surface: #ffc61a;
+  --raised: #ffd95c;
+  --hover: #ffe48a;
+  --ink-soft: #463408;
+  --post: #ffe7a0;
+  --post-high: #f09a00;
+  --post-shade: #ffd05a;
+  --post-fail: #e3240c;
+}
+
+[data-area="endpoints"] {
+  --surface: #8ee2ac;
+  --raised: #bdf0ce;
+  --hover: #d6f7e1;
+  --ink-soft: #16402d;
+}
+
+[data-area="incidents"] {
+  --surface: #ffabbd;
+  --raised: #ffcdd8;
+  --hover: #ffe0e7;
+  --ink-soft: #561f42;
+  --fail: #9c1207;
+  --post: #ffdbe3;
+  --post-high: #e27f9a;
+  --post-shade: #f3a5b8;
+  --post-fail: #c41a0a;
+}
+
+[data-area="github"] {
+  --surface: #9ad6ff;
+  --raised: #c9e9ff;
+  --hover: #e0f2ff;
+  --ink-soft: #173f63;
+}
+
+[data-theme="dark"] [data-area] {
+  --ink-hover: #ffffff;
+  --fail: #ffa797;
+  --trail: #a9c9ff;
+}
+
+[data-theme="dark"] [data-area="calm"] {
+  --surface: #4c3100;
+  --raised: #624106;
+  --hover: #744e0c;
+  --line: #8a621c;
+  --line-strong: #c29a4e;
+  --ink: #ffedb8;
+  --ink-soft: #ecc97c;
+  --post: #6e4a0c;
+  --post-high: #f0b840;
+  --post-shade: #7d5814;
+  --post-fail: #f03a1c;
+}
+
+[data-theme="dark"] [data-area="endpoints"] {
+  --surface: #0c3f2a;
+  --raised: #145238;
+  --hover: #1c6446;
+  --line: #2f7a58;
+  --line-strong: #63a582;
+  --ink: #dcfbe7;
+  --ink-soft: #9bd8b5;
+}
+
+[data-theme="dark"] [data-area="incidents"] {
+  --surface: #4a1a3c;
+  --raised: #5f254e;
+  --hover: #71305e;
+  --line: #874473;
+  --line-strong: #bd7fa8;
+  --ink: #ffe3ea;
+  --ink-soft: #efaecb;
+  --post: #5f3354;
+  --post-high: #dc95bd;
+  --post-shade: #5a3a58;
+  --post-fail: #f03a1c;
+}
+
+[data-theme="dark"] [data-area="github"] {
+  --surface: #0a3a5e;
+  --raised: #124b76;
+  --hover: #1a5b8c;
+  --line: #2f71a3;
+  --line-strong: #6299c2;
+  --ink: #dff1ff;
+  --ink-soft: #9fcdf0;
+}
+
+/* Carbon paper is dark in any light. */
+:root [data-area="trouble"] {
+  color-scheme: dark;
+  --surface: #1d1859;
+  --raised: #29236f;
+  --hover: #352e88;
+  --line: #3b3590;
+  --line-strong: #9793d3;
+  --ink: #f3f2fb;
+  --ink-soft: #c0bdec;
+  --ink-hover: #ffffff;
+  --fail: #ff8672;
+  --trail: #8fbaff;
+  --post: #37318a;
+  --post-high: #b0aaf0;
+  --post-shade: #4a4490;
+  --post-fail: #f03a1c;
 }
 
 /*
  * The public pages use the copies a receipt pad is made in: yellow, green, pink
- * and white, with carbon paper between them. They look the same in any theme.
+ * and blue, with carbon paper between them. They look the same in any theme.
  */
 @utility wall {
   color-scheme: light;
-  --surface: #ffcb2d;
+  --surface: #ffc61a;
   --raised: #ffd95c;
   --hover: #ffd95c;
   --line: #17143a;
   --line-strong: #17143a;
   --ink: #17143a;
-  --ink-soft: #4b3a12;
+  --ink-soft: #463408;
   --ink-hover: #332e6b;
-  --fail: #b3200f;
+  --fail: #a81a0a;
   --trail: #1a3fb0;
   background: var(--surface);
   color: var(--ink);
@@ -83,13 +216,13 @@
 
 @utility pink-copy {
   color-scheme: light;
-  --surface: #ffc2cf;
-  --raised: #ffd8e0;
-  --hover: #ffd8e0;
+  --surface: #ffabbd;
+  --raised: #ffcdd8;
+  --hover: #ffcdd8;
   --line: #17143a;
   --line-strong: #17143a;
   --ink: #17143a;
-  --ink-soft: #59294c;
+  --ink-soft: #561f42;
   --ink-hover: #332e6b;
   background: var(--surface);
   color: var(--ink);
@@ -97,16 +230,30 @@
 
 @utility green-copy {
   color-scheme: light;
-  --surface: #a9e8bf;
-  --raised: #c8f3d6;
-  --hover: #c8f3d6;
+  --surface: #8ee2ac;
+  --raised: #bdf0ce;
+  --hover: #bdf0ce;
   --line: #17143a;
   --line-strong: #17143a;
   --ink: #17143a;
-  --ink-soft: #1d4634;
+  --ink-soft: #16402d;
   --ink-hover: #332e6b;
-  --fail: #b3200f;
+  --fail: #a81a0a;
   --trail: #1a3fb0;
+  background: var(--surface);
+  color: var(--ink);
+}
+
+@utility sky-copy {
+  color-scheme: light;
+  --surface: #9ad6ff;
+  --raised: #c9e9ff;
+  --hover: #c9e9ff;
+  --line: #17143a;
+  --line-strong: #17143a;
+  --ink: #17143a;
+  --ink-soft: #173f63;
+  --ink-hover: #332e6b;
   background: var(--surface);
   color: var(--ink);
 }
@@ -147,9 +294,10 @@
   --color-print: #211f26;
   --color-marker: #ffd53d;
   --color-stamp: #c91f19;
-  --color-wall: #ffcb2d;
-  --color-pink-copy: #ffc2cf;
-  --color-green-copy: #a9e8bf;
+  --color-wall: #ffc61a;
+  --color-pink-copy: #ffabbd;
+  --color-green-copy: #8ee2ac;
+  --color-sky-copy: #9ad6ff;
   --color-carbon: #1d1859;
   /* The machine that draws the charts. */
   --color-recorder: #2f2a86;
@@ -254,6 +402,33 @@
     height: 3.5rem;
     border: 0;
     background: transparent;
+  }
+}
+
+/* A sheet pulled down from the pad, and the title on it. */
+@utility band-in {
+  @media (prefers-reduced-motion: no-preference) {
+    animation: band-in 420ms var(--ease-out) backwards;
+
+    & h1 {
+      animation: title-in 420ms 60ms var(--ease-out) backwards;
+    }
+  }
+}
+
+@keyframes band-in {
+  from {
+    clip-path: inset(0 0 100% 0);
+  }
+  to {
+    clip-path: inset(0 0 0 0);
+  }
+}
+
+@keyframes title-in {
+  from {
+    opacity: 0;
+    transform: translateY(-0.25em);
   }
 }
 

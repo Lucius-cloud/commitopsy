@@ -5,6 +5,13 @@ import type {
   IncidentPage
 } from "../api/contracts";
 
+/** The colour of the overview. Nothing is claimed before it has loaded. */
+export const overviewArea = (recent: IncidentPage | undefined) =>
+  recent &&
+  (recent.incidents.some(({ status }) => status === "open")
+    ? "trouble"
+    : "calm");
+
 export interface Lane {
   /** gap: this kind of evidence is not being recorded. */
   state: "recorded" | "gap" | "quiet" | "failing";
@@ -75,7 +82,8 @@ export function describeHealth(endpoints: Endpoint[]): Lane {
   if (enabled === 0) {
     return {
       state: "gap",
-      title: paused > 0 ? "All checks are paused" : "No endpoints are monitored",
+      title:
+        paused > 0 ? "All checks are paused" : "No endpoints are monitored",
       detail: "Without health checks, incidents can’t be detected."
     };
   }
