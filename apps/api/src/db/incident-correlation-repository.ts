@@ -29,6 +29,8 @@ import {
   DEFAULT_CORRELATION_WINDOW_MS,
   evaluateDeployments,
   MAX_CORRELATION_WINDOW_MS,
+  MAX_DELIVERY_DELAY_MS,
+  ROLLOUT_RESULT_MS,
   type DeploymentCandidate,
   type IncidentCorrelationResult
 } from "../incidents/correlate-incident.js";
@@ -73,6 +75,30 @@ const NEARBY_AFTER_MS = 60 * 60 * 1000;
 
 const MAX_NEARBY_STATUSES = 200;
 const MAX_LISTED_DEPLOYMENTS = 20;
+
+/**
+ * Statuses in a time range, and those without a time that could belong there,
+ * judged by when they were received. Keeping them lets the investigation
+ * report insufficient evidence instead of silently ignoring them.
+ */
+export const occurredOrUndatedBetween = (
+  from: Date,
+  until: Date
+) =>
+  or(
+    and(
+      gte(githubEvents.occurredAt, from),
+      lte(githubEvents.occurredAt, until)
+    ),
+    and(
+      isNull(githubEvents.occurredAt),
+      gte(githubEvents.receivedAt, from),
+      lte(
+        githubEvents.receivedAt,
+        new Date(until.getTime() + MAX_DELIVERY_DELAY_MS)
+      )
+    )
+  );
 
 // -----------------------------------------------------------------------------
 // Persisted deployment metadata
@@ -152,8 +178,10 @@ function readDeploymentCreatedAt(
  * - Only its endpoint's mapping history is loaded.
  * - Only deployment statuses for verified mapped repositories
  *   and installations are loaded.
- * - Status timestamps are bounded by the configured correlation window.
- * - Missing source timestamps are retained as insufficient evidence.
+ * - Status timestamps are bounded by the configured correlation window, and
+ *   the time in which a deployment still going out can report its result.
+ * - Missing source timestamps are retained as insufficient evidence, unless
+ *   the event was received too early or too late to belong to the incident.
  * - Deployments outside those bounds are loaded separately, in limited
  *   numbers, and only to explain why they were excluded.
  *
@@ -347,19 +375,10 @@ export class DrizzleIncidentCorrelationRepository {
       incident.startedAt.getTime() - windowMs
     );
 
-    // Keep statuses with missing timestamps so the domain service
-    // can report insufficient evidence instead of silently ignoring them.
-    const timestampCondition = or(
-      isNull(githubEvents.occurredAt),
-      and(
-        gte(
-          githubEvents.occurredAt,
-          windowStart
-        ),
-        lte(
-          githubEvents.occurredAt,
-          incident.startedAt
-        )
+    const timestampCondition = occurredOrUndatedBetween(
+      windowStart,
+      new Date(
+        incident.startedAt.getTime() + ROLLOUT_RESULT_MS
       )
     );
 
@@ -391,6 +410,7 @@ export class DrizzleIncidentCorrelationRepository {
       deploymentState: githubEvents.deploymentState,
       commitSha: githubEvents.commitSha,
       occurredAt: githubEvents.occurredAt,
+      receivedAt: githubEvents.receivedAt,
       summary: githubEvents.summary
     };
 

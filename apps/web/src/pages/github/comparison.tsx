@@ -1,6 +1,5 @@
 import clsx from "clsx";
 
-import { Perch } from "../../guide/guide";
 import type { ReceiptLine } from "../../paper/lines";
 import { Receipt } from "../../paper/receipt";
 
@@ -78,13 +77,7 @@ export function Comparison() {
       </p>
       <ul className="mt-10 grid max-w-4xl gap-x-16 gap-y-14 md:grid-cols-2">
         {RECEIPTS.map(({ title, text, lines }, index) => (
-          <li key={title} className="relative">
-            {index === 1 ? (
-              <Perch
-                says="This one is the whole reason to connect."
-                className="absolute top-0 left-[86%] lg:top-6"
-              />
-            ) : null}
+          <li key={title}>
             <h3 className="text-lg font-semibold">{title}</h3>
             <p className="mt-1 text-ink-soft">{text}</p>
             <div

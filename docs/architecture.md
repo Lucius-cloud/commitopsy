@@ -36,6 +36,16 @@ Evidence is not stored with an incident. It is worked out from the recorded even
 
 A deployment is only linked if exactly one fits: it succeeded, in the mapped environment, within 15 minutes before the first failure, and its mapping existed when the deployment was created. Several candidates are reported as ambiguous, and missing data as insufficient. Every result carries `causation: "not_established"`.
 
+### Deployments that are still going out
+
+A new version can break a service before GitHub hears that the deployment is done. So a deployment that was in progress when the failure began also counts, if its first final report comes within 15 minutes after that. Success: it fits. Failure: it is ruled out. No report: the answer is insufficient, not a guess. The 15 minutes before a failure stay the same.
+
+### Events without a time
+
+A deployment event without a usable time can't be placed. It only makes an incident unclear if it could belong to it: it must have been received after the window began, and no later than seven days after the failure, which leaves room for GitHub sending it again. An event that arrived before the window can't describe something that happened in it.
+
+These rules have a version, `deployment-window-v2`, which is part of every answer.
+
 ### Showing the decision
 
 `evaluateDeployments` makes seven checks on every deployment near a failure: environment, GitHub access, recorded ID and times, consistent records, success, the time window, and a link that was active when it was created. Each check passes, fails or stays unknown; nothing is guessed. The result is derived from those checks and from nothing else, so the explanation can't drift away from the decision. A seeded test makes thousands of incidents and reads the result back from the checks.
@@ -45,6 +55,18 @@ Deployments the rules already exclude, from a day before the failure to an hour 
 ## Alerts
 
 Emails are claimed in the database before they are sent, and released if sending fails. A claim is a timestamp on the incident, so a restart doesn't send an email twice. Only incidents from the last hour are considered, only the owner's verified address is used, and one endpoint causes at most one "opened" email in 30 minutes. Emails state facts and link to the incident; they never name a cause.
+
+## Old health checks
+
+Checks older than 14 days are deleted in small batches, when the server starts and every six hours. Checks within six hours of the start or end of an incident stay, so its page keeps its evidence. The newest check of each endpoint stays too.
+
+## Limits on requests
+
+Each signed-in person gets 240 requests a minute. The count is taken after the session is verified, so it can't be used against somebody else, and it is kept in memory, which is enough for one process. Webhooks aren't counted: they are signed, and dropping them would lose evidence. Better Auth limits sign-in attempts by itself.
+
+## The guide in the app
+
+The guide explains each page in plain text and points at its parts. Its texts are in `apps/web/src/guide/pages.ts`, and a browser test opens every one of them, so an explanation can't outlive the part it describes. A setup step is ticked from recorded data, never from a click.
 
 ## One process
 

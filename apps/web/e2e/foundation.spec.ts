@@ -704,6 +704,8 @@ for (const reducedMotion of ["no-preference", "reduce"] as const) {
   test(`visitors can break a service and roll it back, motion: ${reducedMotion}`, async ({
     page
   }) => {
+    // The demo takes its time, as real checks do.
+    test.slow();
     const errors: string[] = [];
     page.on("pageerror", ({ message }) => errors.push(message));
     await page.emulateMedia({ reducedMotion });
@@ -767,85 +769,161 @@ test("the stamp leaves its ink on the wall, then rests", async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
-test("the guide leads through the page and can be sent away", async ({
+const nothingYet = replies({
+  [`GET ${base}/endpoints`]: [200, { endpoints: [] }],
+  [`GET ${base}/incidents`]: [
+    200,
+    { incidents: [], page: { limit: 100, hasMore: false, nextCursor: null } }
+  ],
+  [`GET ${base}/github-app/repositories`]: [200, { installations: [] }]
+});
+
+test("a new workspace gets the guide once, beside the page", async ({
   page
 }) => {
-  test.skip(await drawsInSoftware(page), "There is no graphics card");
-  await countFrames(page);
-  await stub(page, signedOut);
+  await stub(page, nothingYet);
   await page.goto("/");
 
   const guide = page.getByRole("complementary", { name: "Guide" });
-  const moth = guide.getByRole("button", { name: /your guide/ });
-  await expect(moth).toHaveAccessibleName(/Tear off the receipt/, {
-    timeout: 20_000
-  });
-  const shoo = guide.getByRole("button", { name: "Shoo the guide away" });
+  const steps = guide.getByRole("region", { name: "What to do next" });
+  await expect(steps.getByRole("listitem")).toHaveCount(3);
+  await expect(steps.getByText(", done")).toHaveCount(0);
 
-  // Pressed by keyboard, it goes on to the next thing worth trying.
-  await moth.focus();
-  await expect(shoo).toBeVisible();
-  await page.keyboard.press("Enter");
-  await expect(moth).toHaveAccessibleName(/big yellow button/, {
-    timeout: 15_000
-  });
+  // Nothing on the page is behind it.
+  const content = (await page.locator("#content").boundingBox())!;
+  expect(content.x + content.width).toBeLessThanOrEqual(
+    (await guide.boundingBox())!.x
+  );
+
+  await steps.getByRole("button", { name: /Show me/ }).click();
+  const add = page.getByRole("button", { name: "Add endpoint", exact: true });
+  await expect(add).toBeFocused();
+  await expect(add).toHaveAttribute("data-pointed", "");
   await expect(
-    page.getByRole("heading", { name: "The needle knows first" })
-  ).toBeInViewport();
-  await expectRest(page);
+    guide.getByRole("heading", { name: "Guide: Endpoints" })
+  ).toBeVisible();
 
-  await moth.focus();
-  await shoo.click();
+  // The page still works, and its dialog closes without closing the guide.
+  await page.keyboard.press("Enter");
+  const dialog = page.getByRole("dialog", { name: "Add an endpoint" });
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+
+  await guide.getByRole("button", { name: "Close the guide" }).click();
   await expect(guide).toHaveCount(0);
   await page.reload();
-  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  await expect(add).toBeVisible();
   await expect(guide).toHaveCount(0);
-});
 
-test("a first tap opens the guide's note, a second moves on", async ({
-  browser
-}) => {
-  const context = await browser.newContext({
-    hasTouch: true,
-    viewport: { width: 390, height: 844 }
-  });
-  const page = await context.newPage();
-  test.skip(await drawsInSoftware(page), "There is no graphics card");
-  await stub(page, signedOut);
-  await page.goto("/");
-
-  const guide = page.getByRole("complementary", { name: "Guide" });
-  const moth = guide.getByRole("button", { name: /your guide/ });
-  const shoo = guide.getByRole("button", { name: "Shoo the guide away" });
-  await expect(moth).toBeAttached({ timeout: 20_000 });
-  await expect(shoo).toBeHidden();
-  await moth.tap();
-  await expect(shoo).toBeVisible();
-  await expect(moth).toHaveAccessibleName(/Tear off the receipt/);
-  await moth.tap();
-  await expect(moth).toHaveAccessibleName(/big yellow button/, {
-    timeout: 15_000
-  });
-  await context.close();
-});
-
-test("the guide is called back from the menu", async ({ page }) => {
-  await stub(page, replies());
-  await page.addInitScript(() =>
-    localStorage.setItem("commitopsy-guide", "hidden")
-  );
-  await page.goto("/");
-  const guide = page.getByRole("complementary", { name: "Guide" });
-  const menu = page.getByRole("button", { name: /Account and theme/ });
-
-  await menu.click();
-  await expect(guide).toHaveCount(0);
-  await page.getByRole("menuitem", { name: "Show the guide" }).click();
-  await menu.click();
+  // It comes back when asked, and leaves by keyboard.
+  await page.getByRole("button", { name: "Guide", exact: true }).click();
   await expect(
-    page.getByRole("menuitem", { name: "Hide the guide" })
-  ).toBeVisible();
+    guide.getByRole("heading", { name: "Guide: Endpoints" })
+  ).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(guide).toHaveCount(0);
+  await page.getByRole("button", { name: /Account and theme/ }).click();
+  await page.getByRole("menuitem", { name: "Open the guide" }).click();
+  await expect(guide).toBeVisible();
 });
+
+test("the guide never opens by itself in a workspace that is in use", async ({
+  page
+}) => {
+  await stub(page, worstCase);
+  await page.goto("/");
+  await expect(
+    page.getByRole("heading", { level: 2, name: "Health" })
+  ).toBeVisible();
+  await expect(page.getByRole("complementary", { name: "Guide" })).toHaveCount(
+    0
+  );
+});
+
+const unlinked = {
+  [`GET ${base}/endpoints`]: [200, { endpoints: [endpoint()] }]
+} satisfies Replies;
+for (const [step, api, path, target] of [
+  [
+    "connecting GitHub",
+    { ...unlinked, [`GET ${base}/github-app/repositories`]: [200, { installations: [] }] },
+    /\/github$/,
+    "Connect GitHub"
+  ],
+  ["linking", unlinked, /\/endpoints\/1$/, "Choose source"]
+] satisfies Array<[string, Replies, RegExp, string]>) {
+  for (const width of [375, 1440]) {
+    test(`the guide shows where ${step} is done at ${width} pixels`, async ({
+      page
+    }) => {
+      await page.setViewportSize({ width, height: 800 });
+      await stub(page, replies(api));
+      await page.goto(`/w/${WORKSPACE_ID}/incidents`);
+      await page.getByRole("button", { name: "Guide", exact: true }).click();
+      await page.getByRole("button", { name: /Show me/ }).click();
+
+      const button = page.getByRole("button", { name: target, exact: true });
+      await expect(page).toHaveURL(path);
+      await expect(button).toHaveAttribute("data-pointed", "");
+      await expect(button).toBeFocused();
+      await expect(button).toBeInViewport({ ratio: 1 });
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+    });
+  }
+}
+
+const guided: Array<[string, string, Replies]> = [
+  "failing workspace",
+  "incident list",
+  "investigation",
+  "endpoint list",
+  "endpoint",
+  "GitHub"
+].map((wanted) => {
+  const [name, path, api] = screens.find(([name]) => name === wanted)!;
+  return [name, path, api];
+});
+for (const [name, path, api] of guided) {
+  for (const width of [375, 1440]) {
+    test(`the guide explains the ${name} at ${width} pixels`, async ({
+      page
+    }) => {
+      test.slow();
+      await page.setViewportSize({ width, height: 800 });
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await stub(page, api);
+      await page.goto(path);
+      const open = page.getByRole("button", { name: "Guide", exact: true });
+      await open.click();
+
+      const guide = page.getByLabel(/^Guide/).filter({
+        has: page.getByRole("region", { name: "On this page" })
+      });
+      const parts = guide
+        .getByRole("region", { name: "On this page" })
+        .getByRole("button");
+      await expect(parts.nth(1)).toBeVisible();
+      await page.waitForLoadState("networkidle");
+
+      const { violations } = await new AxeBuilder({ page }).analyze();
+      expect(violations.map(({ id, nodes }) => [id, nodes[0]?.html])).toEqual(
+        []
+      );
+
+      // Every number in the guide leads to that number on the page.
+      const count = await parts.count();
+      for (let index = 0; index < count; index++) {
+        if (width < 1280 && index > 0) await open.click();
+        await parts.nth(index).click();
+        const pointed = page.locator(`[data-pointed="${index + 1}"]`);
+        await expect(pointed).toHaveCount(1);
+        await expect(pointed).toBeInViewport();
+        await expect(pointed).toBeFocused();
+      }
+    });
+  }
+}
 
 test("the case file opens when it is reached by keyboard", async ({ page }) => {
   await stub(page, signedOut);

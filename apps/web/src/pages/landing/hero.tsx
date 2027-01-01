@@ -2,7 +2,6 @@ import clsx from "clsx";
 import { Scissors } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
-import { Perch } from "../../guide/guide";
 import { Receipt } from "../../paper/receipt";
 import type { StripView } from "../../paper/strip";
 import { useStrip } from "../../paper/use-strip";
@@ -173,24 +172,6 @@ export function Hero({ children }: { children: ReactNode }) {
             <Receipt lines={bill(0)} />
           </div>
         </div>
-        {scene ? (
-          <Perch
-            sticks
-            note="below"
-            says={
-              active === 0
-                ? "Tear off the receipt. It feels better than it should."
-                : active === LAST
-                  ? "Before isn’t because. Lawyers love this part."
-                  : ""
-            }
-            className={clsx(
-              "absolute right-12 lg:right-[8.5%] lg:bottom-[56%]",
-              // On the printer, which starts below the button on phones.
-              active === 0 ? "bottom-[min(38%,100%-31.5rem)]" : "bottom-[38%]"
-            )}
-          />
-        ) : null}
         {scene ? (
           // Laid over the canvas, to stay just right of the paper.
           <div className="pointer-events-none absolute bottom-8 left-1/2 hidden w-[min(50vw,56rem)] lg:tall:block">

@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 
+import { drawsSlowly } from "../ui/slow-graphics";
 import { isMoving, paintTape, type Phase, type Tape } from "./tape";
 
 /**
@@ -53,6 +54,11 @@ export async function createRecorder(
     alpha: true,
     failIfMajorPerformanceCaveat: true
   });
+  // Not every browser counts drawing without a graphics card as a caveat.
+  if (drawsSlowly(renderer.getContext())) {
+    renderer.dispose();
+    throw new Error("There is no graphics card");
+  }
   const density = Math.min(window.devicePixelRatio, 2);
   renderer.setPixelRatio(density);
   renderer.shadowMap.enabled = true;
@@ -363,9 +369,7 @@ export async function createRecorder(
 
   const timer = new THREE.Timer();
   timer.connect(document);
-  const frame = () => {
-    timer.update();
-    const delta = Math.min(timer.getDelta(), 1 / 20);
+  const advance = (delta: number) => {
     clock += delta;
     if (tape.phase !== phase) {
       phase = tape.phase;
@@ -382,6 +386,13 @@ export async function createRecorder(
     pressed = damp(pressed, pressing > 0 ? 1 : 0, 26, delta);
     const last = tape.samples.at(-1);
     shake = damp(shake, last && !last.healthy ? speed : 0, 6, delta);
+  };
+  const frame = () => {
+    timer.update();
+    // Its seconds are real ones, however long a picture takes to draw.
+    const passed = Math.min(timer.getDelta(), 1);
+    const steps = Math.max(1, Math.ceil(passed * 20));
+    for (let step = 0; step < steps; step += 1) advance(passed / steps);
     draw();
 
     if (speed === 0 && pressing === 0 && ringing === 0) {

@@ -1,5 +1,7 @@
 import * as THREE from "three";
 
+import { drawsSlowly } from "../ui/slow-graphics";
+
 /*
  * A field of posts that rise and sink. What they stand for is up to the page:
  * the scene only moves each one to where it should be, and rests in between.
@@ -25,10 +27,7 @@ export interface FieldOptions {
   columns: number;
   rows: number;
   /** The size is in CSS pixels. */
-  view: (
-    size: { width: number; height: number },
-    focus: number
-  ) => FieldView;
+  view: (size: { width: number; height: number }, focus: number) => FieldView;
 }
 
 /** An element that stays at a place in the field. */
@@ -108,15 +107,6 @@ function postGeometry() {
   geometry.computeVertexNormals();
   return geometry;
 }
-
-/** Whether pictures are worked out by the processor, without a graphics card. */
-const isSlow = (context: WebGLRenderingContext | WebGL2RenderingContext) => {
-  const details = context.getExtension("WEBGL_debug_renderer_info");
-  const name = String(
-    context.getParameter(details?.UNMASKED_RENDERER_WEBGL ?? context.RENDERER)
-  );
-  return /swiftshader|llvmpipe|softpipe|basic render/i.test(name);
-};
 
 /** Throws when the browser can't provide WebGL. */
 export function createField(
@@ -293,8 +283,10 @@ export function createField(
     if (pointer) {
       ray.setFromCamera(new THREE.Vector2(pointer.x, pointer.y), camera);
       if (ray.ray.intersectPlane(ground, point)) {
-        lift.x = lift.amount < 0.02 ? point.x : damp(lift.x, point.x, 12, delta);
-        lift.z = lift.amount < 0.02 ? point.z : damp(lift.z, point.z, 12, delta);
+        lift.x =
+          lift.amount < 0.02 ? point.x : damp(lift.x, point.x, 12, delta);
+        lift.z =
+          lift.amount < 0.02 ? point.z : damp(lift.z, point.z, 12, delta);
         left = Math.max(left, Math.abs(lift.x - point.x) / 4);
       }
     }
@@ -331,8 +323,7 @@ export function createField(
         );
         const front = (away - wave.age * WAVE_SPEED) / 1.5;
         if (Math.abs(front) < 2.5) {
-          to +=
-            3.4 * (1 - wave.age / WAVE_LASTS) * Math.exp(-front * front);
+          to += 3.4 * (1 - wave.age / WAVE_LASTS) * Math.exp(-front * front);
         }
       }
 
@@ -435,7 +426,7 @@ export function createField(
     key.castShadow = false;
     renderer.setPixelRatio(1);
   };
-  if (isSlow(renderer.getContext())) simplify();
+  if (drawsSlowly(renderer.getContext())) simplify();
 
   const frame = () => {
     timer.update();

@@ -5,7 +5,7 @@ services:
     name: commitopsy
     runtime: node
     plan: free
-    # Can't be changed later. Create the Neon database in the same region.
+    # Can't be changed later. Create the Supabase database in the same region.
     region: singapore
     branch: main
     # Deploys only commits that passed .github/workflows/ci.yml.

@@ -10,6 +10,7 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import * as schema from "../../src/db/schema.js";
 import {
   healthCheckResults,
+  incidents,
   monitoredEndpoints,
   workspaces
 } from "../../src/db/schema.js";
@@ -131,6 +132,111 @@ describe("Health-check PostgreSQL integration", () => {
       }
     } finally {
       await pool.end();
+    }
+  });
+
+  // ---------------------------------------------------------------------------
+  // Cleanup
+  // ---------------------------------------------------------------------------
+
+  it("deletes old results, except an incident's evidence and the latest", async () => {
+    // Long before any real result, so that only these can be deleted.
+    const start = Date.parse("2001-01-10T00:00:00Z");
+    const at = (hours: number) => new Date(start + hours * 3_600_000);
+
+    const endpoints = await db
+      .insert(monitoredEndpoints)
+      .values(
+        ["With incident", "Paused"].map((name) => ({
+          workspaceId: getWorkspaceId(),
+          name: `Cleanup ${name}`,
+          url: `https://${randomUUID()}.example.invalid/health`,
+          enabled: false
+        }))
+      )
+      .returning({ id: monitoredEndpoints.id });
+    const [failing, paused] = endpoints.map(({ id }) => id);
+    createdEndpointIds.push(failing!, paused!);
+
+    const save = async (
+      endpointId: number,
+      hours: number[],
+      outcome: "healthy" | "unhealthy" = "healthy"
+    ) =>
+      (
+        await db
+          .insert(healthCheckResults)
+          .values(
+            hours.map((hour) => ({
+              endpointId,
+              checkedAt: at(hour),
+              outcome,
+              httpStatus: outcome === "healthy" ? 200 : 503,
+              latencyMs: 10,
+              failureCode: outcome === "healthy" ? null : "http_error"
+            }))
+          )
+          .returning({ id: healthCheckResults.id })
+      ).map(({ id }) => id);
+
+    const failures = await save(
+      failing!,
+      [0, 1, 6, 7, 50, 93, 94],
+      "unhealthy"
+    );
+    const [early, near, recovered, resolved, after, late, newest] = await save(
+      failing!,
+      [-7, -6, 99.9, 100, 106, 107, 2_000]
+    );
+    const [old, latest] = await save(paused!, [0, 1]);
+
+    await db.insert(incidents).values({
+      endpointId: failing!,
+      status: "resolved",
+      firstFailureResultId: failures[0]!,
+      confirmingFailureResultId: failures[1]!,
+      firstRecoveryResultId: recovered!,
+      confirmingRecoveryResultId: resolved!,
+      startedAt: at(0),
+      detectedAt: at(1),
+      recoveredAt: at(99.9),
+      resolvedAt: at(100)
+    });
+
+    const remaining = async () =>
+      (
+        await db
+          .select({ id: healthCheckResults.id })
+          .from(healthCheckResults)
+          .where(inArray(healthCheckResults.endpointId, [failing!, paused!]))
+          .orderBy(asc(healthCheckResults.id))
+      ).map(({ id }) => id);
+
+    try {
+      expect(await repository.deleteOldResults(at(1_000))).toBe(6);
+
+      const gone = [early, failures[3], failures[4], failures[5], late, old];
+      const kept = [
+        failures[0],
+        failures[1],
+        failures[2],
+        failures[6],
+        near,
+        recovered,
+        resolved,
+        after,
+        newest,
+        latest
+      ];
+      expect(await remaining()).toEqual(
+        kept.toSorted((left, right) => left! - right!)
+      );
+      expect(gone.some((id) => kept.includes(id))).toBe(false);
+
+      // Nothing is left to do.
+      expect(await repository.deleteOldResults(at(1_000))).toBe(0);
+    } finally {
+      await db.delete(incidents).where(eq(incidents.endpointId, failing!));
     }
   });
 

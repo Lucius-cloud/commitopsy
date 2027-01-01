@@ -27,7 +27,8 @@ import {
 } from "./schema.js";
 
 import {
-  DrizzleIncidentCorrelationRepository
+  DrizzleIncidentCorrelationRepository,
+  occurredOrUndatedBetween
 } from "./incident-correlation-repository.js";
 
 import {
@@ -606,18 +607,9 @@ export class DrizzleIncidentInvestigationRepository {
     ) {
       // Keep events with missing timestamps or environments so the
       // investigation can show incomplete persisted evidence.
-      const timestampCondition = or(
-        isNull(githubEvents.occurredAt),
-        and(
-          gte(
-            githubEvents.occurredAt,
-            windowStart
-          ),
-          lte(
-            githubEvents.occurredAt,
-            record.startedAt
-          )
-        )
+      const timestampCondition = occurredOrUndatedBetween(
+        windowStart,
+        record.startedAt
       );
 
       const environmentCondition = or(

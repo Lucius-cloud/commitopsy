@@ -41,6 +41,7 @@ export function Player({
 
   return (
     <div
+      data-guide="player"
       className={clsx(
         "pointer-events-auto absolute inset-x-4 bottom-4 md:inset-x-8 md:bottom-6",
         className

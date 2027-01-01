@@ -167,6 +167,7 @@ export function SourceSection({
                 {repositories.length > 0 ? (
                   <Button
                     variant={current ? "secondary" : "primary"}
+                    data-guide="choose-source"
                     onClick={() => setDialog("edit")}
                   >
                     {current ? "Change source" : "Choose source"}

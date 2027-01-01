@@ -76,7 +76,10 @@ export function Landscape({
   }, [scene, picture]);
 
   return (
-    <div className="relative ml-[calc(50%-50cqw)] w-[100cqw] overflow-clip">
+    <div
+      data-guide="landscape"
+      className="relative ml-[calc(50%-50cqw)] w-[100cqw] overflow-clip"
+    >
       <canvas
         ref={canvas}
         aria-hidden

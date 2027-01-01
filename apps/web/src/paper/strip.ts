@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 
+import { drawsSlowly } from "../ui/slow-graphics";
 import type { ReceiptLine } from "./lines";
 import { printReceipt, printStamp, TEETH, type Printed } from "./print";
 
@@ -59,14 +60,6 @@ const MARKER = "#ffd53d";
 const STAMP = "#d3231d";
 
 const { clamp, damp, degToRad, lerp } = THREE.MathUtils;
-
-const isSlow = (context: WebGLRenderingContext | WebGL2RenderingContext) => {
-  const details = context.getExtension("WEBGL_debug_renderer_info");
-  const name = String(
-    context.getParameter(details?.UNMASKED_RENDERER_WEBGL ?? context.RENDERER)
-  );
-  return /swiftshader|llvmpipe|softpipe|basic render/i.test(name);
-};
 
 /** Something on a spring, which overshoots a little and settles. */
 class Spring {
@@ -596,7 +589,7 @@ export async function createStrip(
     key.castShadow = false;
     renderer.setPixelRatio(1);
   };
-  if (isSlow(renderer.getContext())) simplify();
+  if (drawsSlowly(renderer.getContext())) simplify();
 
   const frame = () => {
     timer.update();

@@ -420,6 +420,90 @@
   }
 }
 
+/* A sheet folded like a leaflet, one part after the other coming flat. */
+@utility fold {
+  transform-origin: top;
+
+  @media (prefers-reduced-motion: no-preference) {
+    animation: fold 320ms var(--ease-out) backwards;
+  }
+}
+
+@keyframes fold {
+  from {
+    opacity: 0;
+    transform: perspective(60rem) rotateX(-70deg);
+  }
+}
+
+/* What the guide is talking about, with its number there. */
+@layer base {
+  section[data-pointed],
+  button[data-pointed] {
+    position: relative;
+  }
+}
+
+[data-pointed] {
+  scroll-margin-block: 7rem;
+  outline: 3px solid var(--ink);
+  outline-offset: 6px;
+  box-shadow: 0 0 0 6px #ffd53d;
+
+  /* Text starts at the edge of a section, so it gets some air. */
+  @media (width >= 48rem) {
+    section& {
+      outline-offset: 16px;
+      box-shadow:
+        0 0 0 10px var(--surface),
+        0 0 0 16px #ffd53d;
+    }
+
+    section&:not([data-pointed=""])::before {
+      top: -2rem;
+      left: -1.5rem;
+    }
+  }
+
+  /* This one fills the width of the page. */
+  &[data-guide="landscape"] {
+    outline-offset: -9px;
+  }
+
+  &:not([data-pointed=""])::before {
+    content: attr(data-pointed);
+    position: absolute;
+    z-index: 5;
+    top: -1.25rem;
+    left: -0.25rem;
+    display: grid;
+    place-items: center;
+    width: 1.75rem;
+    height: 1.75rem;
+    border-radius: 50%;
+    background: var(--ink);
+    color: var(--surface);
+    font-size: 0.875rem;
+    font-weight: 600;
+  }
+
+  &[data-guide="landscape"]::before {
+    top: 1.25rem;
+    left: 1.25rem;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    animation: pointed 300ms var(--ease-out);
+  }
+}
+
+@keyframes pointed {
+  from {
+    outline-color: transparent;
+    outline-offset: 24px;
+  }
+}
+
 /* A tab cut from the card, sloping down on its right. */
 @utility folder-tab {
   border-top-left-radius: 0.75rem;

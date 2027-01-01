@@ -8,7 +8,6 @@ import { investigationQuery } from "../../api/queries";
 import { Button, controlClass, secondaryClass } from "../../ui/button";
 import { Fact, Facts } from "../../ui/facts";
 import { MessagePage } from "../../ui/message-page";
-import { Perch } from "../../guide/guide";
 import { PageTitle, panelInset, Section } from "../../ui/page";
 import { dateTime, duration, timeZone } from "../../ui/time";
 import { Landscape } from "../landscape";
@@ -212,9 +211,12 @@ function Report({
         </header>
       </Landscape>
 
-      <div className="grid gap-x-12 gap-y-14 pt-12 md:pt-16 xl:grid-cols-[minmax(0,1fr)_22rem]">
+      <div className="grid gap-x-12 gap-y-14 pt-12 md:pt-16 @min-[76rem]:grid-cols-[minmax(0,1fr)_22rem]">
         <div className="min-w-0">
-          <dl className="grid gap-x-10 gap-y-8 pb-12 sm:grid-cols-2 md:pb-14">
+          <dl
+            data-guide="findings"
+            className="relative mb-12 grid gap-x-10 gap-y-8 sm:grid-cols-2 md:mb-14"
+          >
             {findings.map(([name, finding]) => (
               <div key={name}>
                 <dt className="text-sm text-ink-soft">{name}</dt>
@@ -234,13 +236,6 @@ function Report({
             ))}
           </dl>
 
-          <div className="relative">
-            <Perch
-              note="left"
-              says="Blue has a recorded link to the failure. Grey was only nearby."
-              className="absolute top-17 right-24 md:top-5 md:right-44"
-            />
-          </div>
           <Folder tab={`${endpoint.name}, ${dateTime(incident.startedAt)}`}>
             <section
               aria-labelledby="trail-title"

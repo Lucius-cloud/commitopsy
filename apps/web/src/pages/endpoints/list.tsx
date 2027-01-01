@@ -26,7 +26,11 @@ export function EndpointsPage({ workspace }: { workspace: Workspace }) {
   const endpoints = query.data;
 
   const add = (
-    <Button variant="primary" onClick={() => setAdding(true)}>
+    <Button
+      variant="primary"
+      data-guide="add-endpoint"
+      onClick={() => setAdding(true)}
+    >
       Add endpoint
     </Button>
   );
@@ -37,13 +41,6 @@ export function EndpointsPage({ workspace }: { workspace: Workspace }) {
       <PageTop>
         <PageHeader
           title="Endpoints"
-          guide={
-            endpoints === undefined
-              ? null
-              : endpoints.length === 0
-                ? "Give me an address. Two failed checks in a row and I open a case."
-                : "Same clock for all of them. Look for who fell over first."
-          }
           action={canManage && endpoints?.length ? add : null}
         >
           Addresses Commitopsy checks on a schedule, to notice when something
@@ -66,7 +63,7 @@ export function EndpointsPage({ workspace }: { workspace: Workspace }) {
           </div>
         ) : (
           <>
-            <div className="border-t border-line">
+            <div data-guide="charts" className="relative border-t border-line">
               <h2 className="sr-only">Every endpoint on the same clock</h2>
               <Signals
                 workspaceId={workspace.id}

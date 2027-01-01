@@ -80,6 +80,32 @@ describe("the decision", () => {
     );
   });
 
+  it("says that a deployment was going out, whatever came of it", () => {
+    const going = { goingOut: true, reportedAt: at(1) };
+
+    expect(say("in_window", "passed", going)).toBe(
+      "It was going out when the failure began."
+    );
+    expect(
+      say("succeeded", "unknown", { goingOut: true, state: "in_progress" })
+    ).toBe("No result was recorded soon after the failure began.");
+    expect(oneCheckAway(candidate(going, { succeeded: "failed" }), value)).toBe(
+      true
+    );
+
+    const { correlation } = value;
+    const finding = timingFinding({
+      ...value,
+      correlation: {
+        ...correlation,
+        deployment: { ...correlation.deployment!, successfulStatusAt: at(0.5) }
+      }
+    });
+    expect(finding.text).toBe(
+      "One deployment to production was going out when the failure began. It succeeded 30 sec later. That is timing only."
+    );
+  });
+
   it("copes with a check it doesn’t know", () => {
     expect(
       describeCheckedRule(
@@ -416,7 +442,11 @@ describe("statements", () => {
       "I succeeded 3 min 30 sec before it failed. That’s timing, not a confession."
     );
     expect(status({ occurredAt: at(2) })).toContain("already failing");
-    expect(status({ state: "in_progress" })).toContain("Nobody wrote down");
+    expect(status({ state: "in_progress" })).toContain("still going out");
+    expect(status({ state: "in_progress", occurredAt: at(2) })).toContain(
+      "Nobody wrote down"
+    );
+    expect(status({ state: "queued" })).toContain("Nobody wrote down");
   });
 
   it("lets the health checks speak too", () => {

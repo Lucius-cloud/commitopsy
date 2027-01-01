@@ -133,6 +133,7 @@ const deploymentCandidate = z.object({
   createdAt: timestamp.nullable(),
   state: z.string().nullable(),
   reportedAt: timestamp.nullable(),
+  goingOut: z.boolean(),
   verdict: z.string(),
   checks: z.array(z.object({ check: z.string(), outcome: z.string() }))
 });

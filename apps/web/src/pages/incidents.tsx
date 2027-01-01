@@ -42,16 +42,7 @@ export function IncidentsPage({ workspace }: { workspace: Workspace }) {
     <div className="pb-10 md:pb-16">
       <title>{`Incidents – ${workspace.name} – Commitopsy`}</title>
       <Landscape span={incidents ? span : undefined} draw={draw}>
-        <PageHeader
-          title="Incidents"
-          guide={
-            incidents === undefined
-              ? null
-              : incidents.length === 0
-                ? "I checked every drawer. Nothing."
-                : "Open one. I’ll show you what changed before it."
-          }
-        >
+        <PageHeader title="Incidents">
           Two failed health checks in a row open an incident. Open one to see
           what changed before it.
         </PageHeader>
@@ -78,7 +69,10 @@ export function IncidentsPage({ workspace }: { workspace: Workspace }) {
           </div>
         </div>
       ) : (
-        <ul className={`${billsClass} mt-6 md:gap-5`}>
+        <ul
+          data-guide="incident-list"
+          className={`${billsClass} relative mt-6 md:gap-5`}
+        >
           {incidents.map((incident) => (
             <LedgerRow
               key={incident.id}

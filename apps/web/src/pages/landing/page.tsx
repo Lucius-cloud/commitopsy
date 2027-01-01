@@ -2,7 +2,6 @@ import { toast } from "sonner";
 
 import { describeError } from "../../api/client";
 import { useSignIn } from "../../auth/use-sign-in";
-import { Guide, Perch } from "../../guide/guide";
 import { Button } from "../../ui/button";
 import { GitHubMark } from "../../ui/github-mark";
 import { Logo } from "../../ui/logo";
@@ -57,11 +56,6 @@ export function LandingPage() {
           <Teeth className="bg-[#f6f6fc]" />
           <StampingWall>
             <div className="mx-auto max-w-7xl px-4 py-24 md:px-8 md:py-36">
-              <Perch
-                note="left"
-                says="In 1947, engineers taped a moth into a logbook. Great-aunt of mine."
-                className="absolute top-14 left-[85%] lg:top-20 lg:left-[64%]"
-              />
               <h2 className="poster text-poster">
                 <span className="block font-hand text-[1.05em] font-normal tracking-normal">
                   “Nobody touched it.”
@@ -75,7 +69,6 @@ export function LandingPage() {
           </StampingWall>
         </section>
       </main>
-      <Guide />
     </div>
   );
 }
@@ -124,15 +117,13 @@ function Setup() {
     <section aria-labelledby="setup-title" className="overflow-clip">
       <Teeth className="bg-pink-copy" />
       <div className="mx-auto max-w-7xl px-4 py-24 md:px-8 md:py-32">
-        <div className="relative max-w-[32rem] lg:w-fit lg:max-w-none">
-          <h2 id="setup-title" className="poster max-w-[14ch] text-poster">
-            Set it up before you need it
-          </h2>
-          <Perch
-            says="Only need one today? Take the first ticket. An address is enough to open a case."
-            className="absolute -top-6 left-[86%] lg:top-1/2 lg:left-full lg:ml-16"
-          />
-        </div>
+        <h2 id="setup-title" className="poster max-w-[14ch] text-poster">
+          Set it up before you need it
+        </h2>
+        <p className="mt-5 max-w-xl text-lg text-pretty text-ink-soft">
+          Short on time? Take the first ticket. An address is enough to open a
+          case.
+        </p>
         <ol className="paper-shadow mt-14 grid lg:grid-cols-3">
           {SETUP.map(({ admits, title, text }, index) => (
             <li

@@ -159,7 +159,7 @@ function EndpointReport({
             </p>
           </div>
           {canManage ? (
-            <div className="flex gap-3">
+            <div data-guide="endpoint-actions" className="relative flex gap-3">
               <Button onClick={() => setEditing(true)}>Edit</Button>
               <Button
                 pending={toggle.isPending}

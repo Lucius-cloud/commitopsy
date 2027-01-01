@@ -148,6 +148,7 @@ export const candidate = (
   createdAt: at(-5),
   state: "success",
   reportedAt: at(-3.5),
+  goingOut: false,
   verdict: "fits",
   checks: [
     "environment",

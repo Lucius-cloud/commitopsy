@@ -66,9 +66,10 @@ function Tag({
   investigation: Investigation;
   open: boolean;
 }) {
-  const { environment, reportedAt, commitSha, verdict, checks } = candidate;
+  const { environment, reportedAt, goingOut, commitSha, verdict, checks } =
+    candidate;
   const gap =
-    reportedAt === null
+    reportedAt === null || goingOut
       ? null
       : Date.parse(investigation.incident.startedAt) - Date.parse(reportedAt);
   const settled = checks.filter(({ outcome }) => outcome !== "passed");
@@ -98,6 +99,7 @@ function Tag({
                 )}
               </span>
               <span className="mt-0.5 block text-ink-soft">
+                {goingOut ? "It was going out when the failure began. " : null}
                 {reason
                   ? describeCheckedRule(reason, candidate, investigation).text
                   : `Passed all ${checks.length} checks.`}

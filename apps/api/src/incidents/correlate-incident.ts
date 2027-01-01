@@ -3,6 +3,19 @@ export const DEFAULT_CORRELATION_WINDOW_MS = 15 * 60 * 1000;
 
 export const MAX_CORRELATION_WINDOW_MS = 24 * 60 * 60 * 1000;
 
+/**
+ * GitHub reports a success only after the new version is live, so a service
+ * can start failing while its deployment is still in progress. This is how
+ * long after the incident began that the deployment's result still counts.
+ */
+export const ROLLOUT_RESULT_MS = 15 * 60 * 1000;
+
+/**
+ * An event without a time happened before it was received, and not long
+ * before: GitHub only redelivers recent events, and this is far longer.
+ */
+export const MAX_DELIVERY_DELAY_MS = 7 * 24 * 60 * 60 * 1000;
+
 // -----------------------------------------------------------------------------
 // Input contracts
 // -----------------------------------------------------------------------------
@@ -50,6 +63,10 @@ export interface DeploymentStatusForCorrelation {
 
   // Timestamp of this individual deployment-status event.
   occurredAt: Date | null;
+
+  // When the webhook arrived. It never replaces a missing occurredAt. It only
+  // shows which incidents an event without a time cannot belong to.
+  receivedAt: Date;
 }
 
 // -----------------------------------------------------------------------------
@@ -71,7 +88,7 @@ export interface CorrelatedDeployment {
 export type IncidentCorrelationResult =
   | {
       outcome: "associated";
-      ruleVersion: "deployment-window-v1";
+      ruleVersion: "deployment-window-v2";
       correlationWindowMs: number;
       deployment: CorrelatedDeployment;
     }
@@ -80,6 +97,7 @@ export type IncidentCorrelationResult =
       reason:
         | "multiple_successful_deployments"
         | "conflicting_status_order"
+        | "rollout_result_not_recorded"
         | "conflicting_deployment_metadata"
         | "overlapping_mapping_history";
       deploymentIds: string[];
@@ -107,9 +125,10 @@ export type DeploymentCheckName =
   | "recorded"
   // Its events agree on when it was created and where it went.
   | "records_agree"
-  // Its latest known status was success.
+  // Its latest known status was success. For a deployment that was going out
+  // when the incident began, that is the first result reported afterwards.
   | "succeeded"
-  // That status falls inside the correlation window.
+  // Its latest status before the incident is inside the correlation window.
   | "in_window"
   // Exactly one mapping was active when it was created.
   | "linked";
@@ -136,6 +155,9 @@ export interface DeploymentCandidate {
   state: string | null;
   reportedAt: Date | null;
 
+  // It was in progress when the incident began.
+  goingOut: boolean;
+
   verdict: DeploymentVerdict;
   checks: Array<{
     check: DeploymentCheckName;
@@ -158,6 +180,9 @@ export interface DeploymentEvaluation {
 interface EvaluatedDeployment {
   candidate: DeploymentCandidate;
   checks: Record<DeploymentCheckName, DeploymentCheckOutcome>;
+
+  // It was going out when the incident began, and reported no result.
+  awaitsResult: boolean;
 
   // Set only when every check passed.
   deployment: CorrelatedDeployment | null;
@@ -285,6 +310,85 @@ function compareStatuses(
   return left.id - right.id;
 }
 
+/** States a deployment passes through before it has a result. */
+const UNFINISHED_STATES = new Set([
+  "queued",
+  "pending",
+  "waiting",
+  "in_progress"
+]);
+
+const isUnfinished = (
+  status: DeploymentStatusForCorrelation
+) =>
+  status.deploymentState !== null &&
+  UNFINISHED_STATES.has(status.deploymentState);
+
+/**
+ * What one deployment had reported when the incident began, and, if it was
+ * still going out at that moment, the first result it reported afterwards.
+ */
+function readHistory(
+  statuses: DeploymentStatusForCorrelation[],
+  windowStart: number,
+  incidentTime: number
+) {
+  const timeOf = (status: DeploymentStatusForCorrelation) =>
+    status.occurredAt!.getTime();
+
+  const dated = statuses
+    .filter(
+      (status) =>
+        status.occurredAt !== null &&
+        isValidDate(status.occurredAt)
+    )
+    .sort(compareStatuses);
+
+  const before = dated.filter(
+    (status) => timeOf(status) <= incidentTime
+  );
+  const inWindow = before.filter(
+    (status) => timeOf(status) >= windowStart
+  );
+
+  const atLatestMoment = (
+    history: DeploymentStatusForCorrelation[]
+  ) =>
+    history.filter(
+      (status) =>
+        timeOf(status) === timeOf(history[history.length - 1]!)
+    );
+
+  // Queued or waiting alone is not going out: nothing has changed yet.
+  const latest = atLatestMoment(inWindow);
+  const goingOut =
+    latest.every(isUnfinished) &&
+    latest.some(
+      (status) => status.deploymentState === "in_progress"
+    );
+
+  const results = goingOut
+    ? dated.filter(
+        (status) =>
+          timeOf(status) > incidentTime &&
+          timeOf(status) <= incidentTime + ROLLOUT_RESULT_MS &&
+          !isUnfinished(status)
+      )
+    : [];
+  const result = results.filter(
+    (status) => timeOf(status) === timeOf(results[0]!)
+  );
+
+  return {
+    dated,
+    before,
+    inWindow,
+    goingOut,
+    result,
+    atLatestMoment
+  };
+}
+
 function uniqueSortedDeploymentIds(
   ids: Iterable<string>
 ): string[] {
@@ -326,29 +430,24 @@ function evaluateDeployment(
     decides
   } = context;
 
-  const dated = statuses
-    .filter(
-      (status) =>
-        status.occurredAt !== null &&
-        isValidDate(status.occurredAt)
-    )
-    .sort(compareStatuses);
+  const {
+    dated,
+    before,
+    inWindow,
+    atLatestMoment,
+    ...rollout
+  } = readHistory(statuses, windowStart, incidentTime);
 
-  const timeOf = (status: DeploymentStatusForCorrelation) =>
-    status.occurredAt!.getTime();
+  // One that is only explained is judged by what it had reported.
+  const goingOut = decides && rollout.goingOut;
+  const result = decides ? rollout.result : [];
 
-  const before = dated.filter(
-    (status) => timeOf(status) <= incidentTime
-  );
-  const inWindow = before.filter(
-    (status) => timeOf(status) >= windowStart
-  );
-
-  // What counts is what was known about it when the incident began. Later
-  // statuses matter only for a deployment that reported nothing until then.
+  // What counts is what was known about it when the incident began, and the
+  // result of a deployment that was going out. Other later statuses matter
+  // only for a deployment that reported nothing until then.
   const history =
     inWindow.length > 0
-      ? inWindow
+      ? [...inWindow, ...result]
       : before.length > 0
         ? before
         : dated;
@@ -436,17 +535,18 @@ function evaluateDeployment(
       : passedIf(activeMappings.length === 1);
 
   // Latest status. Different states at the same moment settle nothing.
+  // Neither does a deployment that was going out and never reported a result.
   const latestStates = new Set(
     latest
-      ? history
-          .filter(
-            (status) => timeOf(status) === timeOf(latest)
-          )
-          .map((status) => status.deploymentState)
+      ? atLatestMoment(history).map(
+          (status) => status.deploymentState
+        )
       : []
   );
   const succeeded: DeploymentCheckOutcome =
-    latestStates.size !== 1 || !latest?.deploymentState
+    latestStates.size !== 1 ||
+    !latest?.deploymentState ||
+    (goingOut && result.length === 0)
       ? "unknown"
       : passedIf(latest.deploymentState === "success");
 
@@ -491,6 +591,7 @@ function evaluateDeployment(
 
   return {
     checks,
+    awaitsResult: goingOut && result.length === 0,
 
     firstEventId: Math.min(
       ...statuses.map((status) => status.id)
@@ -504,6 +605,7 @@ function evaluateDeployment(
       createdAt,
       state: described.deploymentState || null,
       reportedAt: latest?.occurredAt ?? null,
+      goingOut,
       verdict,
       checks: (
         Object.keys(checks) as DeploymentCheckName[]
@@ -591,16 +693,21 @@ export function correlateIncident(
  * 3. The event installation must match the mapping installation.
  * 4. Repository identity is matched using the stable repository ID.
  * 5. Deployment environment must match the configured mapping.
- * 6. Only deployment statuses occurring at or before incident start
- *    are considered.
- * 7. The latest known status for a deployment must be success.
- * 8. The successful status timestamp must be inside the correlation window.
+ * 6. What counts is what a deployment had reported at or before incident
+ *    start. A deployment that was in progress at that moment is judged by
+ *    the first result it reports within ROLLOUT_RESULT_MS afterwards.
+ * 7. That latest status or result must be success.
+ * 8. The latest status at or before incident start must be inside the
+ *    correlation window.
  * 9. The endpoint mapping must have been active when the deployment
  *    itself was created, not when the success notification arrived.
  * 10. Exactly one eligible deployment is required.
  *
  * Legacy mappings and events without installation provenance are
  * deliberately excluded from verified evidence.
+ *
+ * An event without a time makes the result insufficient evidence, unless
+ * the time it was received shows that it belongs to another incident.
  *
  * This establishes temporal association, not causation.
  *
@@ -767,23 +874,64 @@ export function evaluateDeployments(
       `${status.repositoryId}:${status.deploymentEnvironment}`
     );
 
-  const verifiedStatuses =
-    deploymentStatuses.filter(isVerified);
+  const isDated = (
+    status: DeploymentStatusForCorrelation
+  ) =>
+    status.occurredAt !== null &&
+    isValidDate(status.occurredAt);
 
-  const relevantStatuses =
-    verifiedStatuses.filter(isRelevant);
+  const isAfterIncident = (
+    status: DeploymentStatusForCorrelation
+  ) =>
+    isDated(status) &&
+    status.occurredAt!.getTime() > incidentTime;
+
+  // An event happened before it was received.
+  const couldBelong = (
+    status: DeploymentStatusForCorrelation
+  ) =>
+    isDated(status) ||
+    (
+      status.receivedAt.getTime() >= windowStart &&
+      status.receivedAt.getTime() <=
+        incidentTime + MAX_DELIVERY_DELAY_MS
+    );
+
+  const verifiedStatuses = deploymentStatuses.filter(
+    (status) => isVerified(status) && couldBelong(status)
+  );
+
+  // Something reported after the incident began is evidence only when it is
+  // the result of a deployment that was already going out.
+  const rolloutResults = new Set(
+    [
+      ...groupStatuses(
+        verifiedStatuses.filter(isRelevant)
+      ).values()
+    ].flatMap(
+      (statuses) =>
+        readHistory(statuses, windowStart, incidentTime).result
+    )
+  );
+
+  const isEvidence = (
+    status: DeploymentStatusForCorrelation
+  ) =>
+    isRelevant(status) &&
+    (!isAfterIncident(status) || rolloutResults.has(status));
+
+  const relevantStatuses = verifiedStatuses.filter(isEvidence);
 
   // Events that could decide the result must be passed as such. One that
   // arrives here anyway is left out rather than explained incorrectly.
   const excludedStatuses = nearbyStatuses.filter(
     (status) =>
       isVerified(status) &&
-      status.occurredAt !== null &&
-      isValidDate(status.occurredAt) &&
+      isDated(status) &&
       (
         !isRelevant(status) ||
-        status.occurredAt.getTime() < windowStart ||
-        status.occurredAt.getTime() > incidentTime
+        status.occurredAt!.getTime() < windowStart ||
+        isAfterIncident(status)
       )
   );
 
@@ -810,7 +958,7 @@ export function evaluateDeployments(
   const excluded = [
     ...groupStatuses([
       ...verifiedStatuses.filter(
-        (status) => !isRelevant(status)
+        (status) => !isEvidence(status)
       ),
       ...excludedStatuses
     ])
@@ -886,8 +1034,13 @@ function decide(
     [
       "conflicting_status_order",
       consistent.filter(
-        ({ checks }) => checks.succeeded === "unknown"
+        ({ checks, awaitsResult }) =>
+          checks.succeeded === "unknown" && !awaitsResult
       )
+    ],
+    [
+      "rollout_result_not_recorded",
+      consistent.filter(({ awaitsResult }) => awaitsResult)
     ],
     [
       "overlapping_mapping_history",
@@ -952,7 +1105,7 @@ function decide(
   // This represents temporal association, not proof of causation.
   return {
     outcome: "associated",
-    ruleVersion: "deployment-window-v1",
+    ruleVersion: "deployment-window-v2",
     correlationWindowMs: windowMs,
     deployment
   };

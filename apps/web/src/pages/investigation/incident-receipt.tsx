@@ -19,7 +19,7 @@ export function IncidentReceipt({ lines }: { lines: ReceiptLine[] }) {
   return (
     <section
       aria-label="Receipt"
-      className="mx-auto w-full max-w-88 xl:sticky xl:top-24 xl:self-start"
+      className="mx-auto w-full max-w-88 relative @min-[76rem]:sticky @min-[76rem]:top-24 @min-[76rem]:self-start"
     >
       <div aria-hidden className="feed text-sm">
         <Receipt lines={lines} />

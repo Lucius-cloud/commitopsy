@@ -1,56 +1,27 @@
-import { useMutation, useQueries, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import clsx from "clsx";
 import type { ReactNode } from "react";
 import { toast } from "sonner";
 
 import { describeError } from "../api/client";
-import type { Endpoint, GithubInstallation, Workspace } from "../api/contracts";
-import { createEndpoint, deploymentSourcesQuery } from "../api/queries";
+import type { Endpoint, GithubInstallation } from "../api/contracts";
+import { createEndpoint } from "../api/queries";
 import { controlClass, secondaryClass } from "../ui/button";
-import { Perch } from "../guide/guide";
 import { Section } from "../ui/page";
 import { Suspect, type SuspectKind } from "../ui/suspect";
 import { ConnectButton } from "./github/connect-button";
-import { TEST_ADDRESSES, type TestAddress } from "./first-steps-model";
+import {
+  TEST_ADDRESSES,
+  useSetup,
+  type Setup,
+  type TestAddress
+} from "./first-steps-model";
 
-interface Progress {
-  watching: boolean;
-  connected: boolean;
-}
-
-/**
- * How far a workspace is, read from what it has recorded. Null while that is
- * unknown, once everything is done, and for people who can't change it.
- */
-export function useFirstSteps(
-  workspace: Workspace,
-  endpoints: Endpoint[] | undefined,
-  installations: GithubInstallation[] | null | undefined
-): Progress | null {
-  const connected = !!installations?.some(({ status }) => status === "active");
-  const relevant = workspace.role !== "member" && connected;
-
-  const sources = useQueries({
-    queries: (relevant ? (endpoints ?? []) : []).map(({ id }) =>
-      deploymentSourcesQuery(workspace.id, String(id))
-    )
-  });
-
-  if (
-    workspace.role === "member" ||
-    !endpoints ||
-    installations === undefined
-  ) {
-    return null;
-  }
-
-  const linked = sources.some(({ data }) =>
-    data?.some(({ retiredAt }) => retiredAt === null)
-  );
-  if (linked || sources.some(({ data }) => !data)) return null;
-
-  return { watching: endpoints.length > 0, connected };
+/** The setup, until there is nothing left to do. */
+export function useFirstSteps(...of: Parameters<typeof useSetup>) {
+  const setup = useSetup(...of);
+  return setup?.linked ? null : setup;
 }
 
 /** The three records an investigation needs. Each is a suspect until it exists. */
@@ -63,7 +34,7 @@ export function FirstSteps({
   workspaceId: string;
   endpoints: Endpoint[];
   installations: GithubInstallation[] | null;
-  progress: Progress;
+  progress: Setup;
 }) {
   const recorded = Number(watching) + Number(connected);
 
@@ -79,11 +50,6 @@ export function FirstSteps({
           done={watching}
           title="Watch an address"
           detail="Two failed checks in a row open an incident. Try it on a test address."
-          guide={
-            watching
-              ? null
-              : "Start here. Add “Always fails” and watch what happens."
-          }
         >
           <ul aria-label="Test addresses" className="space-y-2">
             {TEST_ADDRESSES.map((test) => (
@@ -110,11 +76,6 @@ export function FirstSteps({
           kind="run"
           done={connected}
           title="Connect GitHub"
-          guide={
-            watching && !connected && installations !== null
-              ? "Now GitHub. I know it broke, but not what changed."
-              : null
-          }
           detail={
             connected
               ? "Workflow runs, deployments and pushes are being recorded."
@@ -138,11 +99,6 @@ export function FirstSteps({
           kind="deployment"
           done={false}
           title="Link the two"
-          guide={
-            watching && connected
-              ? "Last one. Tell me which workflow deploys which address."
-              : null
-          }
           detail={
             watching && connected
               ? "Say which repository deploys which address. Then every failure is compared with its deployments."
@@ -163,23 +119,17 @@ function Step({
   done,
   title,
   detail,
-  guide,
   children
 }: {
   kind: SuspectKind;
   done: boolean;
   title: string;
   detail: string;
-  /** What the guide says, at the step that comes next. */
-  guide: string | null;
   children?: ReactNode;
 }) {
   return (
     <li>
-      <div className="relative mb-5 flex h-20 items-end border-b-2 border-line-strong pl-1">
-        {guide ? (
-          <Perch says={guide} className="absolute top-9 left-32" />
-        ) : null}
+      <div className="mb-5 flex h-20 items-end border-b-2 border-line-strong pl-1">
         <Suspect
           key={String(done)}
           kind={done ? kind : "unknown"}

@@ -1,12 +1,13 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, Outlet, useNavigate } from "@tanstack/react-router";
+import clsx from "clsx";
 import { ChevronsUpDown } from "lucide-react";
 import { toast } from "sonner";
 
 import type { Me, Workspace } from "../api/contracts";
 import { signOut } from "../api/queries";
-import { Guide } from "../guide/guide";
-import { showGuide, useGuideShown } from "../guide/shoo";
+import { Guide, useLeaflet } from "../guide/leaflet";
+import { Button } from "../ui/button";
 import { Logo } from "../ui/logo";
 import {
   MenuGroup,
@@ -37,6 +38,8 @@ export function Shell({
   workspaces: Workspace[];
   current: Workspace | undefined;
 }) {
+  const leaflet = useLeaflet();
+
   return (
     <>
       <a
@@ -45,9 +48,7 @@ export function Shell({
       >
         Skip to content
       </a>
-      <header
-        className="bg-surface text-ink lg:sticky lg:top-0 lg:z-20"
-      >
+      <header className="bg-surface text-ink lg:sticky lg:top-0 lg:z-20">
         <div className="mx-auto flex min-h-16 max-w-7xl flex-wrap items-center gap-x-2 px-4 md:px-8">
           <Link to="/" className="mr-2 rounded py-2">
             <Logo />
@@ -55,57 +56,74 @@ export function Shell({
           <div className="order-last w-full min-w-0 pb-2 lg:order-none lg:w-auto lg:max-w-64 lg:pb-0">
             <WorkspaceMenu workspaces={workspaces} current={current} />
           </div>
-          <div className="ml-auto lg:order-last lg:ml-4">
-            <AccountMenu me={me} />
+          <div className="ml-auto flex items-center gap-1 lg:order-last lg:ml-3">
+            {current ? (
+              <Button
+                aria-expanded={leaflet.open}
+                onClick={() => leaflet.setOpen(!leaflet.open)}
+              >
+                Guide
+              </Button>
+            ) : null}
+            <AccountMenu
+              me={me}
+              onGuide={current ? () => leaflet.setOpen(true) : undefined}
+            />
           </div>
-        {current ? (
-          <nav
-            aria-label="Workspace"
-            className="order-last flex w-full justify-between pb-2 sm:justify-start sm:gap-x-1 lg:order-none lg:ml-auto lg:w-auto lg:pb-0"
-          >
-            <Link
-              to="/w/$workspaceId"
-              params={{ workspaceId: current.id }}
-              activeOptions={{ exact: true }}
-              className={navLinkClass}
+          {current ? (
+            <nav
+              aria-label="Workspace"
+              className="order-last flex w-full justify-between pb-2 sm:justify-start sm:gap-x-1 lg:order-none lg:ml-auto lg:w-auto lg:pb-0"
             >
-              Overview
-            </Link>
-            <Link
-              to="/w/$workspaceId/incidents"
-              params={{ workspaceId: current.id }}
-              className={navLinkClass}
-            >
-              Incidents
-            </Link>
-            <Link
-              to="/w/$workspaceId/endpoints"
-              params={{ workspaceId: current.id }}
-              className={navLinkClass}
-            >
-              Endpoints
-            </Link>
-            <Link
-              to="/w/$workspaceId/github"
-              params={{ workspaceId: current.id }}
-              className={navLinkClass}
-            >
-              GitHub
-            </Link>
-          </nav>
-        ) : null}
+              <Link
+                to="/w/$workspaceId"
+                params={{ workspaceId: current.id }}
+                activeOptions={{ exact: true }}
+                className={navLinkClass}
+              >
+                Overview
+              </Link>
+              <Link
+                to="/w/$workspaceId/incidents"
+                params={{ workspaceId: current.id }}
+                className={navLinkClass}
+              >
+                Incidents
+              </Link>
+              <Link
+                to="/w/$workspaceId/endpoints"
+                params={{ workspaceId: current.id }}
+                className={navLinkClass}
+              >
+                Endpoints
+              </Link>
+              <Link
+                to="/w/$workspaceId/github"
+                params={{ workspaceId: current.id }}
+                className={navLinkClass}
+              >
+                GitHub
+              </Link>
+            </nav>
+          ) : null}
         </div>
       </header>
+      {current ? (
+        <Guide key={current.id} workspace={current} leaflet={leaflet} />
+      ) : null}
       <main
         id="content"
         tabIndex={-1}
-        className="@container outline-none"
+        className={clsx(
+          "@container outline-none",
+          // The guide lies beside the page, so nothing is behind it.
+          leaflet.open && "xl:mr-91"
+        )}
       >
         <div className="mx-auto max-w-7xl px-4 md:px-8">
           <Outlet />
         </div>
       </main>
-      <Guide />
     </>
   );
 }
@@ -130,7 +148,9 @@ function WorkspaceMenu({
     <MenuRoot>
       <MenuTrigger className="-ml-3 max-w-full md:ml-0">
         <span className="sr-only">Workspace:</span>
-        <span className="truncate">{current?.name ?? "Choose a workspace"}</span>
+        <span className="truncate">
+          {current?.name ?? "Choose a workspace"}
+        </span>
         <ChevronsUpDown aria-hidden size={16} className="shrink-0" />
       </MenuTrigger>
       <MenuPopup>
@@ -157,9 +177,14 @@ const THEMES: Array<[ThemeChoice, string]> = [
   ["dark", "Dark"]
 ];
 
-function AccountMenu({ me }: { me: Me }) {
+function AccountMenu({
+  me,
+  onGuide
+}: {
+  me: Me;
+  onGuide: (() => void) | undefined;
+}) {
   const theme = useTheme();
-  const guided = useGuideShown();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
 
@@ -186,7 +211,7 @@ function AccountMenu({ me }: { me: Me }) {
           {[...me.name.trim()][0]?.toUpperCase() ?? "?"}
         </span>
         <span className="sr-only">Account and theme</span>
-        <span className="hidden max-w-48 truncate md:block">{me.name}</span>
+        <span className="hidden max-w-48 truncate xl:block">{me.name}</span>
       </MenuTrigger>
       <MenuPopup align="end">
         <div className="px-3 py-2 wrap-anywhere">
@@ -208,9 +233,7 @@ function AccountMenu({ me }: { me: Me }) {
           </MenuRadioGroup>
         </MenuGroup>
         <MenuSeparator />
-        <MenuItem onClick={() => showGuide(!guided)}>
-          {guided ? "Hide the guide" : "Show the guide"}
-        </MenuItem>
+        {onGuide ? <MenuItem onClick={onGuide}>Open the guide</MenuItem> : null}
         <MenuItem onClick={() => leave.mutate()}>Sign out</MenuItem>
       </MenuPopup>
     </MenuRoot>

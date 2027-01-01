@@ -51,6 +51,7 @@ import {
   DrizzleIncidentAlertRepository
 } from "./db/incident-alert-repository.js";
 import { applyMigrations } from "./db/migrate.js";
+import { HealthCheckCleanup } from "./health-check/health-check-cleanup.js";
 
 import { IncidentAlerts } from "./alerts/incident-alerts.js";
 import { createResendSender } from "./alerts/resend.js";
@@ -163,6 +164,10 @@ async function main() {
     batchLimit: config.HEALTH_CHECK_BATCH_LIMIT
   });
 
+  const healthCheckCleanup = new HealthCheckCleanup({
+    repository: healthCheckRepository
+  });
+
   // ---------------------------------------------------------------------------
   // Incident emails
   // ---------------------------------------------------------------------------
@@ -212,6 +217,7 @@ async function main() {
 
   const server = app.listen(config.PORT, () => {
     healthCheckScheduler.start();
+    healthCheckCleanup.start();
     incidentAlerts?.start();
 
     console.info(
@@ -297,6 +303,7 @@ async function main() {
         // Stop new scheduled work and drain active health checks.
         const results = await Promise.allSettled([
           healthCheckScheduler.stop(),
+          healthCheckCleanup.stop(),
           incidentAlerts?.stop(),
           serverClosed
         ]);

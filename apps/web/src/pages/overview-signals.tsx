@@ -72,7 +72,7 @@ export function Signals({
 }) {
   const [pointed, setPointed] = useState<number | null>(null);
   const columns = detailed
-    ? "md:grid-cols-[15rem_minmax(0,1fr)_9rem] lg:grid-cols-[22rem_minmax(0,1fr)_10rem]"
+    ? "md:grid-cols-[15rem_minmax(0,1fr)_9rem] @min-[62rem]:grid-cols-[22rem_minmax(0,1fr)_10rem]"
     : "md:grid-cols-[11rem_minmax(0,1fr)_10rem]";
   const { shown, results, window } = useSignals(
     workspaceId,

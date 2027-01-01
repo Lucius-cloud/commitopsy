@@ -53,6 +53,7 @@ function makeStatus(
     deploymentState: "success",
     commitSha: "a".repeat(40),
     occurredAt: new Date("2026-12-19T11:45:00.000Z"),
+    receivedAt: new Date("2026-12-19T11:50:00.000Z"),
     ...overrides,
 
     // Deployment creation time is distinct from status occurrence time.
@@ -207,7 +208,7 @@ describe("Deterministic incident correlation", () => {
 
     expect(result).toMatchObject({
       outcome: "associated",
-      ruleVersion: "deployment-window-v1",
+      ruleVersion: "deployment-window-v2",
       correlationWindowMs: DEFAULT_CORRELATION_WINDOW_MS,
       deployment: {
         mappingId: 20,

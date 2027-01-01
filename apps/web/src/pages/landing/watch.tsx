@@ -1,7 +1,6 @@
 import clsx from "clsx";
 import { useEffect, useRef, useState } from "react";
 
-import { Perch } from "../../guide/guide";
 import type { Recorder } from "../../paper/recorder";
 import { isMoving, paintTape, Tape, type Phase } from "../../paper/tape";
 import { Button } from "../../ui/button";
@@ -24,11 +23,6 @@ const ACTION: Record<Phase, string> = {
   "rolled-back": "Rolling back…",
   recovering: "Checking again…",
   closed: "Deploy on a Friday"
-};
-const GUIDE: Partial<Record<Phase, string>> = {
-  quiet: "See that big yellow button? It’s Friday somewhere.",
-  open: "You did that. I saw you. Now roll it back.",
-  closed: "Fixed, and it’s on paper. Scroll on: who did it?"
 };
 
 /** The machine that listens to a service. Visitors get to break the service. */
@@ -132,15 +126,9 @@ export function Watch() {
     >
       <Teeth className="bg-wall" />
       <div className="relative z-10 mx-auto max-w-7xl px-4 pt-20 md:px-8 md:pt-28">
-        <div className="relative lg:w-fit">
-          <h2 id="watch-title" className="poster text-poster">
-            The needle knows first
-          </h2>
-          <Perch
-            says={GUIDE[phase] ?? ""}
-            className="absolute top-1/2 left-[86%] lg:left-full lg:ml-20"
-          />
-        </div>
+        <h2 id="watch-title" className="poster text-poster">
+          The needle knows first
+        </h2>
         <p className="mt-5 max-w-xl text-lg text-pretty text-ink-soft">
           Commitopsy opens your address on a schedule and writes down every
           answer. This service is made up, so go ahead and break it.

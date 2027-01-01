@@ -162,6 +162,7 @@ interface DeploymentStatusFixture {
   occurredAt: Date | null;
   deploymentCreatedAt: string | null;
   commitSha?: string;
+  receivedAt?: Date;
 }
 
 // -----------------------------------------------------------------------------
@@ -463,7 +464,8 @@ async function insertDeploymentStatus(
         deployment_id,
         deployment_environment,
         deployment_state,
-        summary
+        summary,
+        received_at
       )
       VALUES (
         $1,
@@ -478,7 +480,8 @@ async function insertDeploymentStatus(
         $8,
         $9,
         $10,
-        $11::jsonb
+        $11::jsonb,
+        $12
       )
       RETURNING id
     `,
@@ -493,7 +496,8 @@ async function insertDeploymentStatus(
       input.deploymentId,
       input.environment,
       input.state,
-      JSON.stringify(summary)
+      JSON.stringify(summary),
+      input.receivedAt ?? new Date()
     ]
   );
 
@@ -755,7 +759,7 @@ describe("Incident correlation PostgreSQL integration", () => {
 
     expect(result).toMatchObject({
       outcome: "associated",
-      ruleVersion: "deployment-window-v1",
+      ruleVersion: "deployment-window-v2",
       deployment: {
         mappingId: mapping.id,
         deploymentId,
@@ -878,7 +882,7 @@ describe("Incident correlation PostgreSQL integration", () => {
         workspaceId
       });
 
-    return { deploy, evaluate, installation };
+    return { deploy, evaluate, installation, minutes };
   }
 
   it("explains the deployments it rules out without changing the result", async () => {
@@ -956,6 +960,58 @@ describe("Incident correlation PostgreSQL integration", () => {
       otherInstallation.recordId
     ]) {
       expect(serialized).not.toContain(hidden);
+    }
+  });
+
+  it("finds the result of a deployment that was going out", async () => {
+    const { deploy, evaluate, minutes } =
+      await createDecisionFixture("Rollout decision test");
+    const deploymentId = newGithubResourceId();
+    const report = (minute: number, state: string) =>
+      deploy(minute, {
+        deploymentId,
+        state,
+        deploymentCreatedAt: minutes(-2).toISOString()
+      });
+
+    await report(-1, "in_progress");
+    expect((await evaluate())?.correlation).toEqual({
+      outcome: "ambiguous",
+      reason: "rollout_result_not_recorded",
+      deploymentIds: [deploymentId]
+    });
+
+    await report(15 + 1 / 60_000, "failure");
+    expect((await evaluate())?.correlation.outcome).toBe("ambiguous");
+
+    await report(15, "success");
+    const result = await evaluate();
+
+    expect(result?.correlation).toMatchObject({
+      outcome: "associated",
+      deployment: { deploymentId, successfulStatusAt: minutes(15) }
+    });
+    expect(result?.deploymentDecision.candidates).toMatchObject([
+      { deploymentId, verdict: "fits", goingOut: true }
+    ]);
+  });
+
+  it("ignores an event without a time that arrived before the window", async () => {
+    const { deploy, evaluate, minutes } =
+      await createDecisionFixture("Undated event test");
+
+    await deploy(-4);
+
+    for (const [minute, outcome] of [
+      [-15 - 1 / 60_000, "associated"],
+      [7 * 24 * 60 + 15, "associated"],
+      [-15, "insufficient_evidence"]
+    ] as const) {
+      await deploy(-4, {
+        occurredAt: null,
+        receivedAt: minutes(minute)
+      });
+      expect((await evaluate())?.correlation.outcome).toBe(outcome);
     }
   });
 

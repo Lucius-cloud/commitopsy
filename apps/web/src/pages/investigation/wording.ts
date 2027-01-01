@@ -63,9 +63,11 @@ export function healthFinding(investigation: Investigation): Finding {
 
 const TIMING_REASONS: Words = {
   multiple_successful_deployments:
-    "More than one deployment succeeded shortly before the failure, so none is singled out.",
+    "More than one deployment fits the time of the failure, so none is singled out.",
   conflicting_status_order:
     "A deployment reported different results at the same moment, so its outcome is unclear.",
+  rollout_result_not_recorded:
+    "A deployment was going out when the failure began, and no result was recorded soon after, so nothing is singled out.",
   conflicting_deployment_metadata:
     "GitHub’s records for a deployment contradict each other.",
   overlapping_mapping_history:
@@ -97,7 +99,10 @@ export function timingFinding(investigation: Investigation): Finding {
 
     return {
       strength: "Close in time",
-      text: `One deployment to ${environment} succeeded ${duration(gap)} before the first failure. That is timing only.`
+      text:
+        gap < 0
+          ? `One deployment to ${environment} was going out when the failure began. It succeeded ${duration(-gap)} later. That is timing only.`
+          : `One deployment to ${environment} succeeded ${duration(gap)} before the first failure. That is timing only.`
     };
   }
 
@@ -123,11 +128,11 @@ type CheckedRule = DeploymentCandidate["checks"][number];
  * that came after the failure is not, whatever else is true about it.
  */
 export const oneCheckAway = (
-  { checks, reportedAt }: DeploymentCandidate,
+  { checks, reportedAt, goingOut }: DeploymentCandidate,
   { incident }: Investigation
 ) =>
   reportedAt !== null &&
-  Date.parse(reportedAt) <= Date.parse(incident.startedAt) &&
+  (goingOut || Date.parse(reportedAt) <= Date.parse(incident.startedAt)) &&
   checks.filter(({ outcome }) => outcome !== "passed").length === 1 &&
   checks.some(({ outcome }) => outcome === "failed");
 
@@ -191,7 +196,9 @@ export function describeCheckedRule(
           ? "Its last report was a success."
           : failed
             ? `Its last report said “${readable(candidate.state ?? "no state")}”.`
-            : "Its last report isn’t clear."
+            : candidate.goingOut && candidate.state === "in_progress"
+              ? "No result was recorded soon after the failure began."
+              : "Its last report isn’t clear."
       };
     case "in_window":
       return {
@@ -215,11 +222,12 @@ export function describeCheckedRule(
 }
 
 function describeTiming(
-  { reportedAt }: DeploymentCandidate,
+  { reportedAt, goingOut }: DeploymentCandidate,
   { incident }: Investigation,
   windowMs: number,
   passed: boolean
 ) {
+  if (goingOut) return "It was going out when the failure began.";
   if (reportedAt === null) return "When it reported wasn’t recorded.";
 
   const gap = Date.parse(incident.startedAt) - Date.parse(reportedAt);
@@ -435,6 +443,14 @@ export function statement(row: EvidenceRow | null, startedAt: string): string {
       .filter(({ state, occurredAt }) => state === "success" && occurredAt)
       .map(({ occurredAt }) => Date.parse(occurredAt!));
     if (live.length === 0) {
+      const last = row.statuses.at(-1);
+      if (
+        last?.state === "in_progress" &&
+        last.occurredAt !== null &&
+        Date.parse(last.occurredAt) <= failure
+      ) {
+        return "Last anyone heard, I was still going out. That’s timing, not a confession.";
+      }
       return "Nobody wrote down whether I succeeded. Awkward.";
     }
     const first = Math.min(...live);

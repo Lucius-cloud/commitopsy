@@ -28,6 +28,7 @@ export function ConnectButton({
   return (
     <Button
       variant={another ? "secondary" : "primary"}
+      data-guide="connect-github"
       pending={leaving}
       onClick={() => connect.mutate()}
     >

@@ -45,11 +45,6 @@ export function GithubPage({ workspace }: { workspace: Workspace }) {
       <PageTop>
         <PageHeader
           title="GitHub"
-          guide={
-            installations?.length
-              ? "Link each address to the workflow that deploys it. Then I can compare."
-              : null
-          }
           action={
             canManage && installations?.length ? (
               <ConnectButton workspaceId={workspace.id} another />

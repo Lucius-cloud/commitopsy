@@ -35,6 +35,14 @@ import {
 const MAX_MISSED_INTERVALS = 3;
 const MIN_ALLOWED_GAP_SECONDS = 300;
 
+/**
+ * How many hours of checks stay around the start and the end of an incident.
+ * This always covers the four checks an incident refers to, which are at most
+ * MAX_MISSED_INTERVALS of an hour apart.
+ */
+const INCIDENT_EVIDENCE_HOURS = 6;
+const CLEANUP_BATCH_SIZE = 5_000;
+
 // -----------------------------------------------------------------------------
 // Repository contracts
 // -----------------------------------------------------------------------------
@@ -196,6 +204,46 @@ export class DrizzleHealthCheckRepository
       )
       .orderBy(asc(monitoredEndpoints.id))
       .limit(limit);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Cleanup
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Deletes up to CLEANUP_BATCH_SIZE results from before the given time, and
+   * returns how many were deleted.
+   *
+   * Results around the start and the end of an incident stay, and so does the
+   * latest result of every endpoint, which a paused one still shows.
+   */
+  async deleteOldResults(olderThan: Date): Promise<number> {
+    const { rowCount } = await this.db.execute(sql`
+      DELETE FROM health_check_results
+      WHERE id IN (
+        SELECT result.id
+        FROM health_check_results AS result
+        WHERE result.checked_at < ${olderThan.toISOString()}::timestamptz
+          AND EXISTS (
+            SELECT 1 FROM health_check_results AS newer
+            WHERE newer.endpoint_id = result.endpoint_id
+              AND newer.checked_at > result.checked_at
+          )
+          AND NOT EXISTS (
+            SELECT 1 FROM incidents AS incident
+            CROSS JOIN LATERAL (
+              VALUES (incident.started_at), (incident.resolved_at)
+            ) AS edge (at)
+            WHERE incident.endpoint_id = result.endpoint_id
+              AND result.checked_at BETWEEN
+                edge.at - make_interval(hours => ${INCIDENT_EVIDENCE_HOURS})
+                AND edge.at + make_interval(hours => ${INCIDENT_EVIDENCE_HOURS})
+          )
+        LIMIT ${CLEANUP_BATCH_SIZE}
+      )
+    `);
+
+    return rowCount ?? 0;
   }
 
   // ---------------------------------------------------------------------------
