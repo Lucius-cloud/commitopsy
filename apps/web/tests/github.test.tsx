@@ -243,6 +243,7 @@ describe("GitHub page", () => {
       screen.getByRole("heading", { name: "The same outage, twice" })
     ).toBeInTheDocument();
     expect(screen.getByText("Deployment finished")).toBeInTheDocument();
+    expect(screen.getByText("yours to confirm")).toBeInTheDocument();
   });
 
   it("explains a server without a GitHub App", async () => {

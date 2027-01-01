@@ -9,7 +9,11 @@ const missing = (left: string): ReceiptLine => ({
   left,
   right: "no record"
 });
-const receipt = (changes: ReceiptLine[], leads: number): ReceiptLine[] => [
+const receipt = (
+  changes: ReceiptLine[],
+  leads: number,
+  ending: ReceiptLine[]
+): ReceiptLine[] => [
   { kind: "item", left: "checkout", right: "Fri 13 Nov" },
   { kind: "item", left: "production", right: "16:52" },
   { kind: "rule" },
@@ -19,7 +23,7 @@ const receipt = (changes: ReceiptLine[], leads: number): ReceiptLine[] => [
   { kind: "item", left: "Second failed check", right: "+01:00", strong: true },
   { kind: "rule" },
   { kind: "total", left: "LEADS", right: String(leads) },
-  { kind: "item", left: "Cause", right: "not included" }
+  ...ending
 ];
 
 const RECEIPTS = [
@@ -28,19 +32,33 @@ const RECEIPTS = [
     text: "You know it broke, and when.",
     lines: receipt(
       [missing("Commits"), missing("Workflow runs"), missing("Deployments")],
-      0
+      0,
+      [
+        missing("Check first"),
+        { kind: "item", left: "Cause", right: "not included" }
+      ]
     )
   },
   {
     title: "With GitHub",
-    text: "You also see what changed just before.",
+    text: "You also see where to look first.",
     lines: receipt(
       [
         { kind: "item", left: "Commit 4f2c9d1", right: "-13:00" },
         { kind: "item", left: "Deploy run started", right: "-08:30" },
         { kind: "item", left: "Deployment finished", right: "-03:00" }
       ],
-      3
+      3,
+      [
+        {
+          kind: "item",
+          left: "Check first",
+          right: "-03:00",
+          note: "The deployment",
+          strong: true
+        },
+        { kind: "item", left: "Cause", right: "yours to confirm" }
+      ]
     )
   }
 ];

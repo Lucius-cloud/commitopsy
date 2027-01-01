@@ -51,6 +51,26 @@ describe("the receipt", () => {
     expect(text).toMatch(/Cause +not established/);
   });
 
+  it("says where to start, but only with a linked deployment before it", () => {
+    const value = investigation() as Investigation;
+    expect(print(value)).toMatch(
+      /Check first +-03:30\n +Deployed to production/
+    );
+    expect(print(value)).toMatch(/Cause +not established/);
+
+    // The same records without a link are only nearby.
+    const unlinked = {
+      ...value,
+      correlation: { outcome: "unknown", reason: "x" },
+      workflowEvidence: {
+        ...value.workflowEvidence,
+        association: { outcome: "unknown", reason: "x" }
+      }
+    } as unknown as Investigation;
+    expect(print(unlinked)).toMatch(/Deployed to production/);
+    expect(print(unlinked)).not.toMatch(/Check first/);
+  });
+
   it("says so when nothing was recorded, and never makes up a commit", () => {
     const value = withRuns([], { deploymentStatuses: [] });
     const lines = incidentReceipt(value, buildRows(value), Date.parse(at(30)));
@@ -145,7 +165,7 @@ describe("axis", () => {
   });
 
   it("uses the current time for an open incident", () => {
-    const value = investigation();
+    const value = investigation() as Investigation;
     Object.assign(value.incident, { status: "open", resolvedAt: null });
 
     const axis = buildAxis(parse(value), Date.parse(at(4)));
@@ -220,7 +240,7 @@ describe("wording", () => {
     "insufficient_evidence",
     "unmatched"
   ])("never claims a cause for %s", (outcome) => {
-    const value = investigation();
+    const value = investigation() as Investigation;
     Object.assign(value.workflowEvidence, { association: { outcome } });
 
     expect(all(parse(value))).not.toMatch(

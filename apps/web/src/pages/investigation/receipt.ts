@@ -37,12 +37,7 @@ export function incidentReceipt(
       const state = lastState(row);
       return {
         kind: "item",
-        left:
-          row.kind === "run"
-            ? (row.run.workflowName ?? "Workflow run")
-            : row.environment
-              ? `Deployed to ${row.environment}`
-              : "Deployment",
+        left: nameOf(row),
         right: at === null ? "no time" : offset(at - failure),
         note: [state, sha ? `commit ${sha}` : null].filter(Boolean).join(", ")
       };
@@ -56,6 +51,7 @@ export function incidentReceipt(
   const commit = (
     linked?.kind === "run" ? linked.run.headSha : linked?.commitSha
   )?.slice(0, 7);
+  const lead = closestLinked(rows, associated, failure);
 
   return [
     { kind: "title", text: "COMMITOPSY" },
@@ -102,6 +98,17 @@ export function incidentReceipt(
       left: ended === null ? "SO FAR" : "OUTAGE",
       right: duration((ended ?? now) - failure).toUpperCase()
     },
+    ...(lead
+      ? [
+          {
+            kind: "item",
+            left: "Check first",
+            right: offset(lead.at - failure),
+            strong: true,
+            note: nameOf(lead.row)
+          } as const
+        ]
+      : []),
     { kind: "item", left: "Cause", right: "not established" },
     { kind: "item", left: "Blame", right: "not included" },
     { kind: "rule" },
@@ -114,6 +121,34 @@ export function incidentReceipt(
       : [])
   ];
 }
+
+const nameOf = (row: EvidenceRow) =>
+  row.kind === "run"
+    ? (row.run.workflowName ?? "Workflow run")
+    : row.environment
+      ? `Deployed to ${row.environment}`
+      : "Deployment";
+
+/**
+ * Where to start looking: of the deployments linked to the failure, the last
+ * one before it. That is an order to read in, not a cause.
+ */
+const closestLinked = (
+  rows: EvidenceRow[],
+  associated: Set<string>,
+  failure: number
+) =>
+  rows
+    .flatMap((row) =>
+      row.kind === "deployment" &&
+      associated.has(row.key) &&
+      row.end !== null &&
+      row.end <= failure
+        ? [{ row, at: row.end }]
+        : []
+    )
+    .toSorted((left, right) => left.at - right.at)
+    .at(-1);
 
 const lastState = (row: EvidenceRow) => {
   const state =
