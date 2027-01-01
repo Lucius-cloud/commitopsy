@@ -1,6 +1,8 @@
 import clsx from "clsx";
 import type { ReactNode } from "react";
 
+import { Perch } from "../guide/guide";
+
 /** A raised area. Trails inside it are drawn on the same ground. */
 export const panelClass =
   "overflow-hidden rounded-xl border border-line bg-raised [--trail-ground:var(--raised)]";
@@ -66,16 +68,27 @@ export function PageTitle({ children }: { children: string }) {
 export function PageHeader({
   title,
   children,
-  action
+  action,
+  guide
 }: {
   title: string;
   children?: ReactNode;
   action?: ReactNode;
+  /** What the guide says here. */
+  guide?: string | null;
 }) {
   return (
     <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-5">
       <div className="min-w-0">
-        <PageTitle>{title}</PageTitle>
+        <div className="relative lg:w-fit">
+          <PageTitle>{title}</PageTitle>
+          {guide ? (
+            <Perch
+              says={guide}
+              className="absolute top-1/2 left-[86%] lg:top-1/4 lg:left-full lg:ml-16"
+            />
+          ) : null}
+        </div>
         {children ? (
           <p className="mt-3 max-w-2xl text-lg text-pretty text-ink-soft">
             {children}

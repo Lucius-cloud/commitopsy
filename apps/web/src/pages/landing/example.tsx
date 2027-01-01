@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 
+import { Perch } from "../../guide/guide";
 import type { Investigation } from "../../api/contracts";
 import { EvidenceDetails } from "../investigation/details";
 import { Folder } from "../../paper/folder";
@@ -165,9 +166,15 @@ export function Example() {
     >
       <Teeth className="bg-carbon" />
       <div className="mx-auto max-w-7xl px-4 pt-20 pb-24 md:px-8 md:pt-28 md:pb-32">
-        <h2 id="example-title" className="poster text-poster">
-          The case file
-        </h2>
+        <div className="relative lg:w-fit">
+          <h2 id="example-title" className="poster text-poster">
+            The case file
+          </h2>
+          <Perch
+            says="Pick a line below. I read all of them, so you don’t have to."
+            className="absolute -top-6 left-[86%] lg:top-1/2 lg:left-full lg:ml-16"
+          />
+        </div>
         <p className="mt-4 max-w-xl text-lg text-pretty text-ink-soft">
           The same made-up outage, on the page you get for a real one. Select a
           line to see its evidence.

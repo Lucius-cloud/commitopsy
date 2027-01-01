@@ -1,8 +1,4 @@
-import {
-  useMutation,
-  useQuery,
-  useQueryClient
-} from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ExternalLink } from "lucide-react";
 import clsx from "clsx";
@@ -27,6 +23,7 @@ import { Fact, Facts } from "../../ui/facts";
 import { Field, inputClass } from "../../ui/field";
 import { PageHeader, PageTop, rowsClass, Section } from "../../ui/page";
 import { dateTime } from "../../ui/time";
+import { Comparison } from "./comparison";
 import { ConnectButton } from "./connect-button";
 import {
   describeStatus,
@@ -48,6 +45,11 @@ export function GithubPage({ workspace }: { workspace: Workspace }) {
       <PageTop>
         <PageHeader
           title="GitHub"
+          guide={
+            installations?.length
+              ? "Link each address to the workflow that deploys it. Then I can compare."
+              : null
+          }
           action={
             canManage && installations?.length ? (
               <ConnectButton workspaceId={workspace.id} another />
@@ -77,21 +79,27 @@ export function GithubPage({ workspace }: { workspace: Workspace }) {
           </p>
         )
       ) : installations === null ? (
-        <Empty title="GitHub isn’t set up on this server">
-          Whoever runs this server needs to configure the GitHub App before a
-          workspace can connect.
-        </Empty>
+        <>
+          <Empty title="GitHub isn’t set up on this server">
+            Whoever runs this server needs to configure the GitHub App before a
+            workspace can connect.
+          </Empty>
+          <Comparison />
+        </>
       ) : installations.length === 0 ? (
-        <Empty title="No GitHub account is connected">
-          {canManage
-            ? "Without one, incidents can’t be compared with changes. You choose on GitHub which repositories Commitopsy can see."
-            : "Ask a workspace owner or admin to connect one."}
-          {canManage ? (
-            <span className="mt-5 block">
-              <ConnectButton workspaceId={workspace.id} />
-            </span>
-          ) : null}
-        </Empty>
+        <>
+          <Empty title="No GitHub account is connected">
+            {canManage
+              ? "Without one, incidents can’t be compared with changes. You choose on GitHub which repositories Commitopsy can see."
+              : "Ask a workspace owner or admin to connect one."}
+            {canManage ? (
+              <span className="mt-5 block">
+                <ConnectButton workspaceId={workspace.id} />
+              </span>
+            ) : null}
+          </Empty>
+          <Comparison />
+        </>
       ) : (
         <>
           <EndpointSources workspaceId={workspace.id} />
@@ -109,13 +117,7 @@ export function GithubPage({ workspace }: { workspace: Workspace }) {
   );
 }
 
-const Empty = ({
-  title,
-  children
-}: {
-  title: string;
-  children: ReactNode;
-}) => (
+const Empty = ({ title, children }: { title: string; children: ReactNode }) => (
   <div className="border-t border-line py-10">
     <p className="text-xl font-semibold">{title}</p>
     <div className="mt-2 max-w-xl text-lg text-ink-soft">{children}</div>
@@ -263,7 +265,9 @@ function Repositories({
             installationId={installationId}
             workspaceId={workspaceId}
             usable={
-              status === "active" && !repository.archived && !repository.disabled
+              status === "active" &&
+              !repository.archived &&
+              !repository.disabled
             }
           />
         ))}
@@ -298,7 +302,9 @@ function Repository({
     <li className="border-b border-line">
       <details onToggle={(event) => setOpen(event.currentTarget.open)}>
         <summary className="-mx-3 cursor-pointer rounded px-3 py-3 hover:bg-hover">
-          <span className="text-lg font-semibold wrap-anywhere">{fullName}</span>{" "}
+          <span className="text-lg font-semibold wrap-anywhere">
+            {fullName}
+          </span>{" "}
           <span className="text-sm text-ink-soft">
             {[visibility, state].filter(Boolean).join(", ")}
           </span>

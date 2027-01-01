@@ -413,7 +413,7 @@ test("the receipt is read while scrolling and stays readable", async ({
   page.on("pageerror", ({ message }) => errors.push(message));
   await stub(page, signedOut);
   await page.goto("/");
-  await expect(page.locator("canvas").first()).toHaveCSS("opacity", "1", {
+  await expect(page.locator("main canvas").first()).toHaveCSS("opacity", "1", {
     timeout: 20_000
   });
 
@@ -449,7 +449,7 @@ test("a receipt is torn off, printed again, and then rests", async ({
   await countFrames(page);
   await stub(page, signedOut);
   await page.goto("/");
-  await expect(page.locator("canvas").first()).toHaveCSS("opacity", "1", {
+  await expect(page.locator("main canvas").first()).toHaveCSS("opacity", "1", {
     timeout: 20_000
   });
   await expectRest(page);
@@ -468,7 +468,7 @@ test("without 3D the receipt lies flat on the page", async ({ page }) => {
   });
   await stub(page, signedOut);
   await page.goto("/");
-  await expect(page.locator("canvas")).toHaveCount(0);
+  await expect(page.locator("main canvas")).toHaveCount(0);
   await expect(page.getByText("No refunds on Friday deploys")).toBeVisible();
 });
 
@@ -507,7 +507,7 @@ for (const [width, height] of [
     // Until the fonts arrive, the headline can take a line more.
     await page.evaluate(() => document.fonts.ready);
 
-    const canvas = page.locator("canvas").first();
+    const canvas = page.locator("main canvas").first();
     // Without a graphics card there may be no printer to be clear of.
     if ((await canvas.count()) === 0) return;
     const { y, height: tall } = (await button.boundingBox())!;
@@ -545,7 +545,7 @@ test("the overview draws its health checks, then rests", async ({ page }) => {
   await stub(page, replies());
   await page.goto("/");
 
-  await expect(page.locator("canvas")).toHaveCSS("opacity", "1", {
+  await expect(page.locator("main canvas")).toHaveCSS("opacity", "1", {
     timeout: 20_000
   });
   await expectRest(page);
@@ -563,7 +563,7 @@ test("an incident can be rewound by keyboard", async ({ page }) => {
 
   const player = page.getByRole("slider", { name: "Rewind this incident" });
   const failure = page.getByText("First failure", { exact: true });
-  await expect(page.locator("canvas")).toHaveCSS("opacity", "1", {
+  await expect(page.locator("main canvas")).toHaveCSS("opacity", "1", {
     timeout: 20_000
   });
   await expect(failure).toHaveCount(1);
@@ -609,7 +609,7 @@ test("a click on the ground makes a wave that ends", async ({ page }) => {
   await countFrames(page);
   await stub(page, replies());
   await page.goto("/");
-  await expect(page.locator("canvas")).toHaveCSS("opacity", "1", {
+  await expect(page.locator("main canvas")).toHaveCSS("opacity", "1", {
     timeout: 20_000
   });
   await expectRest(page);
@@ -631,14 +631,14 @@ test("the stamp leaves its ink on the wall, then rests", async ({ page }) => {
 
   const stamp = page.getByRole("button", { name: "Stamp it" });
   await stamp.scrollIntoViewIfNeeded();
-  await expect(page.locator("canvas").last()).toHaveCSS("opacity", "1", {
+  await expect(page.locator("main canvas").last()).toHaveCSS("opacity", "1", {
     timeout: 20_000
   });
   await expectRest(page);
 
   await stamp.click();
   await expect(page.getByText("Stamped “Not established”")).toBeAttached();
-  await expect(page.locator("canvas.size-full")).toHaveCount(1);
+  await expect(page.locator("main canvas.size-full")).toHaveCount(1);
 
   // A click on the wall does the same, a click on a link doesn't.
   const wall = await page
@@ -648,6 +648,82 @@ test("the stamp leaves its ink on the wall, then rests", async ({ page }) => {
   await expect(page.getByText("Stamped “Works on my machine”")).toBeAttached();
   await expectRest(page);
   expect(errors).toEqual([]);
+});
+
+test("the guide leads through the page and can be sent away", async ({
+  page
+}) => {
+  test.skip(await drawsInSoftware(page), "There is no graphics card");
+  await countFrames(page);
+  await stub(page, signedOut);
+  await page.goto("/");
+
+  const guide = page.getByRole("complementary", { name: "Guide" });
+  const moth = guide.getByRole("button", { name: /your guide/ });
+  await expect(moth).toHaveAccessibleName(/Tear off the receipt/, {
+    timeout: 20_000
+  });
+  const shoo = guide.getByRole("button", { name: "Shoo the guide away" });
+
+  // Pressed by keyboard, it goes on to the next thing worth trying.
+  await moth.focus();
+  await expect(shoo).toBeVisible();
+  await page.keyboard.press("Enter");
+  await expect(moth).toHaveAccessibleName(/Pick one/, { timeout: 15_000 });
+  await expect(
+    page.getByRole("heading", { name: "Who broke checkout?" })
+  ).toBeInViewport();
+  await expectRest(page);
+
+  await moth.focus();
+  await shoo.click();
+  await expect(guide).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  await expect(guide).toHaveCount(0);
+});
+
+test("a first tap opens the guide's note, a second moves on", async ({
+  browser
+}) => {
+  const context = await browser.newContext({
+    hasTouch: true,
+    viewport: { width: 390, height: 844 }
+  });
+  const page = await context.newPage();
+  test.skip(await drawsInSoftware(page), "There is no graphics card");
+  await stub(page, signedOut);
+  await page.goto("/");
+
+  const guide = page.getByRole("complementary", { name: "Guide" });
+  const moth = guide.getByRole("button", { name: /your guide/ });
+  const shoo = guide.getByRole("button", { name: "Shoo the guide away" });
+  await expect(moth).toBeAttached({ timeout: 20_000 });
+  await expect(shoo).toBeHidden();
+  await moth.tap();
+  await expect(shoo).toBeVisible();
+  await expect(moth).toHaveAccessibleName(/Tear off the receipt/);
+  await moth.tap();
+  await expect(moth).toHaveAccessibleName(/Pick one/, { timeout: 15_000 });
+  await context.close();
+});
+
+test("the guide is called back from the menu", async ({ page }) => {
+  await stub(page, replies());
+  await page.addInitScript(() =>
+    localStorage.setItem("commitopsy-guide", "hidden")
+  );
+  await page.goto("/");
+  const guide = page.getByRole("complementary", { name: "Guide" });
+  const menu = page.getByRole("button", { name: /Account and theme/ });
+
+  await menu.click();
+  await expect(guide).toHaveCount(0);
+  await page.getByRole("menuitem", { name: "Show the guide" }).click();
+  await menu.click();
+  await expect(
+    page.getByRole("menuitem", { name: "Hide the guide" })
+  ).toBeVisible();
 });
 
 test("the case file opens when it is reached by keyboard", async ({ page }) => {

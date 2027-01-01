@@ -238,6 +238,11 @@ describe("GitHub page", () => {
     expect(
       screen.getByRole("button", { name: "Connect GitHub" })
     ).toBeInTheDocument();
+    // What connecting adds, as two receipts.
+    expect(
+      screen.getByRole("heading", { name: "The same outage, twice" })
+    ).toBeInTheDocument();
+    expect(screen.getByText("Deployment finished")).toBeInTheDocument();
   });
 
   it("explains a server without a GitHub App", async () => {

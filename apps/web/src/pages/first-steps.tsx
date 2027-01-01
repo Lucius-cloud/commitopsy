@@ -8,6 +8,7 @@ import { describeError } from "../api/client";
 import type { Endpoint, GithubInstallation, Workspace } from "../api/contracts";
 import { createEndpoint, deploymentSourcesQuery } from "../api/queries";
 import { controlClass, secondaryClass } from "../ui/button";
+import { Perch } from "../guide/guide";
 import { Section } from "../ui/page";
 import { Suspect, type SuspectKind } from "../ui/suspect";
 import { ConnectButton } from "./github/connect-button";
@@ -78,6 +79,11 @@ export function FirstSteps({
           done={watching}
           title="Watch an address"
           detail="Two failed checks in a row open an incident. Try it on a test address."
+          guide={
+            watching
+              ? null
+              : "Start here. Add “Always fails” and watch what happens."
+          }
         >
           <ul aria-label="Test addresses" className="space-y-2">
             {TEST_ADDRESSES.map((test) => (
@@ -104,6 +110,11 @@ export function FirstSteps({
           kind="run"
           done={connected}
           title="Connect GitHub"
+          guide={
+            watching && !connected && installations !== null
+              ? "Now GitHub. I know it broke, but not what changed."
+              : null
+          }
           detail={
             connected
               ? "Workflow runs, deployments and pushes are being recorded."
@@ -127,6 +138,11 @@ export function FirstSteps({
           kind="deployment"
           done={false}
           title="Link the two"
+          guide={
+            watching && connected
+              ? "Last one. Tell me which workflow deploys which address."
+              : null
+          }
           detail={
             watching && connected
               ? "Say which repository deploys which address. Then every failure is compared with its deployments."
@@ -147,17 +163,23 @@ function Step({
   done,
   title,
   detail,
+  guide,
   children
 }: {
   kind: SuspectKind;
   done: boolean;
   title: string;
   detail: string;
+  /** What the guide says, at the step that comes next. */
+  guide: string | null;
   children?: ReactNode;
 }) {
   return (
     <li>
-      <div className="mb-5 flex h-20 items-end border-b-2 border-line-strong pl-1">
+      <div className="relative mb-5 flex h-20 items-end border-b-2 border-line-strong pl-1">
+        {guide ? (
+          <Perch says={guide} className="absolute top-9 left-32" />
+        ) : null}
         <Suspect
           key={String(done)}
           kind={done ? kind : "unknown"}

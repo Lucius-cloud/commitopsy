@@ -8,6 +8,7 @@ import { investigationQuery } from "../../api/queries";
 import { Button, controlClass, secondaryClass } from "../../ui/button";
 import { Fact, Facts } from "../../ui/facts";
 import { MessagePage } from "../../ui/message-page";
+import { Perch } from "../../guide/guide";
 import { PageTitle, panelInset, Section } from "../../ui/page";
 import { dateTime, duration, timeZone } from "../../ui/time";
 import { Landscape } from "../landscape";
@@ -232,6 +233,13 @@ function Report({
             ))}
           </dl>
 
+          <div className="relative">
+            <Perch
+              note="left"
+              says="Blue has a recorded link to the failure. Grey was only nearby."
+              className="absolute top-17 right-24 md:top-5 md:right-44"
+            />
+          </div>
           <Folder tab={`${endpoint.name}, ${dateTime(incident.startedAt)}`}>
             <section
               aria-labelledby="trail-title"

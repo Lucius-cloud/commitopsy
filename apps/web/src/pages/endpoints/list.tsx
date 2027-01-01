@@ -37,6 +37,13 @@ export function EndpointsPage({ workspace }: { workspace: Workspace }) {
       <PageTop>
         <PageHeader
           title="Endpoints"
+          guide={
+            endpoints === undefined
+              ? null
+              : endpoints.length === 0
+                ? "Give me an address. Two failed checks in a row and I open a case."
+                : "Same clock for all of them. Look for who fell over first."
+          }
           action={canManage && endpoints?.length ? add : null}
         >
           Addresses Commitopsy checks on a schedule, to notice when something
@@ -47,7 +54,9 @@ export function EndpointsPage({ workspace }: { workspace: Workspace }) {
       {endpoints ? (
         endpoints.length === 0 ? (
           <div className="border-t border-line py-10">
-            <p className="text-xl font-semibold">No endpoints are monitored yet</p>
+            <p className="text-xl font-semibold">
+              No endpoints are monitored yet
+            </p>
             <p className="mt-1 mb-5 max-w-xl text-ink-soft">
               {canManage
                 ? "Add the health page of a service you deploy. Checks start right away."
@@ -115,4 +124,3 @@ export function EndpointsPage({ workspace }: { workspace: Workspace }) {
     </div>
   );
 }
-

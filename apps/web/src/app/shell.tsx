@@ -5,6 +5,8 @@ import { toast } from "sonner";
 
 import type { Me, Workspace } from "../api/contracts";
 import { signOut } from "../api/queries";
+import { Guide } from "../guide/guide";
+import { showGuide, useGuideShown } from "../guide/shoo";
 import { Logo } from "../ui/logo";
 import {
   MenuGroup,
@@ -103,6 +105,7 @@ export function Shell({
           <Outlet />
         </div>
       </main>
+      <Guide />
     </>
   );
 }
@@ -156,6 +159,7 @@ const THEMES: Array<[ThemeChoice, string]> = [
 
 function AccountMenu({ me }: { me: Me }) {
   const theme = useTheme();
+  const guided = useGuideShown();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
 
@@ -204,6 +208,9 @@ function AccountMenu({ me }: { me: Me }) {
           </MenuRadioGroup>
         </MenuGroup>
         <MenuSeparator />
+        <MenuItem onClick={() => showGuide(!guided)}>
+          {guided ? "Hide the guide" : "Show the guide"}
+        </MenuItem>
         <MenuItem onClick={() => leave.mutate()}>Sign out</MenuItem>
       </MenuPopup>
     </MenuRoot>

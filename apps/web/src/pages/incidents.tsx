@@ -24,7 +24,10 @@ export function IncidentsPage({ workspace }: { workspace: Workspace }) {
   const incidents = query.data?.pages.flatMap((page) => page.incidents);
 
   // Open incidents have no length yet, so they don't set the scale.
-  const longest = Math.max(1, ...(incidents ?? []).map((item) => lasted(item) ?? 0));
+  const longest = Math.max(
+    1,
+    ...(incidents ?? []).map((item) => lasted(item) ?? 0)
+  );
 
   // Queries return new objects on every refresh, so compare what is drawn.
   const seen = query.dataUpdatedAt;
@@ -38,11 +41,17 @@ export function IncidentsPage({ workspace }: { workspace: Workspace }) {
   return (
     <div className="pb-10 md:pb-16">
       <title>{`Incidents – ${workspace.name} – Commitopsy`}</title>
-      <Landscape
-        span={incidents ? span : undefined}
-        draw={draw}
-      >
-        <PageHeader title="Incidents">
+      <Landscape span={incidents ? span : undefined} draw={draw}>
+        <PageHeader
+          title="Incidents"
+          guide={
+            incidents === undefined
+              ? null
+              : incidents.length === 0
+                ? "I checked every drawer. Nothing."
+                : "Open one. I’ll show you what changed before it."
+          }
+        >
           Two failed health checks in a row open an incident. Open one to see
           what changed before it.
         </PageHeader>

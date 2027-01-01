@@ -1,6 +1,7 @@
 import clsx from "clsx";
 import { useEffect, useRef, useState } from "react";
 
+import { Perch } from "../../guide/guide";
 import { Button, controlClass, secondaryClass } from "../../ui/button";
 import { Suspect, type SuspectKind } from "../../ui/suspect";
 import { Teeth } from "../../ui/teeth";
@@ -118,9 +119,21 @@ export function Lineup() {
       <div className="carbon relative overflow-clip">
         <Teeth className="bg-wall" />
         <div className="mx-auto max-w-7xl px-4 py-20 md:px-8 md:py-28">
-          <h2 id="suspects-title" className="poster text-poster">
-            Who broke checkout?
-          </h2>
+          <div className="relative lg:w-fit">
+            <h2 id="suspects-title" className="poster text-poster">
+              Who broke checkout?
+            </h2>
+            <Perch
+              says={
+                accused
+                  ? "It was nearby. So was I. That proves nothing."
+                  : chosen === null
+                    ? "Pick one. They crack in seconds."
+                    : "Smooth. Now question the others."
+              }
+              className="absolute top-1/2 left-[86%] lg:left-full lg:ml-16"
+            />
+          </div>
           <p className="mt-5 max-w-xl text-lg text-pretty text-ink-soft">
             Five suspects, one outage. Question them, then accuse someone. The
             taller they are, the later they arrived.
