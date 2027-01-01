@@ -2,7 +2,12 @@ export const WORKSPACE_ID = "3f0c1a52-6f0e-4c56-9a57-0d8f4f0f7a11";
 export const OTHER_WORKSPACE_ID = "b1c7d1de-51a9-4b7e-8f5c-6a2f0f9d2c22";
 
 export const me = {
-  user: { id: "u1", name: "Priya Raman", email: "priya@example.com", image: null }
+  user: {
+    id: "u1",
+    name: "Priya Raman",
+    email: "priya@example.com",
+    image: null
+  }
 };
 
 export const workspace = (over = {}) => ({
@@ -131,6 +136,31 @@ export const check = (id: number, minutes: number) => ({
   failureCode: minutes < 0 ? null : "http_error"
 });
 
+/** A deployment that passes every check, apart from those named. */
+export const candidate = (
+  over = {},
+  outcomes: Record<string, string> = {}
+) => ({
+  deploymentId: "7001",
+  repositoryFullName: "northwind/checkout",
+  environment: "production",
+  commitSha: SHA,
+  createdAt: at(-5),
+  state: "success",
+  reportedAt: at(-3.5),
+  verdict: "fits",
+  checks: [
+    "environment",
+    "github_access",
+    "recorded",
+    "records_agree",
+    "succeeded",
+    "in_window",
+    "linked"
+  ].map((check) => ({ check, outcome: outcomes[check] ?? "passed" })),
+  ...over
+});
+
 /** A failure at 14:02:11, after one deployment that GitHub links to a run. */
 export const investigation = (over = {}) => ({
   incident: {
@@ -172,6 +202,30 @@ export const investigation = (over = {}) => ({
       environment: "production",
       successfulStatusAt: at(-3.5)
     }
+  },
+  deploymentDecision: {
+    candidates: [
+      candidate(),
+      candidate(
+        {
+          deploymentId: "7003",
+          environment: "staging",
+          reportedAt: at(-2),
+          verdict: "ruled_out"
+        },
+        { environment: "failed" }
+      ),
+      candidate(
+        {
+          deploymentId: "6999",
+          createdAt: at(-20),
+          reportedAt: at(-19),
+          verdict: "ruled_out"
+        },
+        { in_window: "failed" }
+      )
+    ],
+    truncated: false
   },
   workflowEvidence: {
     correlationWindowMs: 900_000,
@@ -240,7 +294,16 @@ export const replies = (over: Replies = {}): Replies => ({
   [`GET ${ENDPOINT}/deployment-sources`]: [200, { deploymentSources: [] }],
   [`GET ${base}/github-app/repositories/1001/workflows`]: [
     200,
-    { workflows: [workflow(), workflow({ id: "2002", name: "Tests", path: ".github/workflows/test.yml" })] }
+    {
+      workflows: [
+        workflow(),
+        workflow({
+          id: "2002",
+          name: "Tests",
+          path: ".github/workflows/test.yml"
+        })
+      ]
+    }
   ],
   [`GET ${base}/incidents`]: [
     200,

@@ -3,6 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 
 import {
   at,
+  candidate,
   endpoint,
   ENDPOINT,
   history,
@@ -78,6 +79,42 @@ const unclear = investigation({
     outcome: "ambiguous",
     reason: "multiple_successful_deployments",
     deploymentIds: ["7001", "7002"]
+  },
+  deploymentDecision: {
+    truncated: true,
+    candidates: [
+      candidate({ deploymentId: "7002", reportedAt: at(-2) }),
+      candidate({ deploymentId: "7001" }),
+      candidate(
+        {
+          deploymentId: null,
+          environment: null,
+          commitSha: null,
+          createdAt: null,
+          state: null,
+          reportedAt: null,
+          verdict: "unclear"
+        },
+        {
+          environment: "unknown",
+          recorded: "unknown",
+          succeeded: "unknown",
+          in_window: "unknown",
+          linked: "unknown"
+        }
+      ),
+      candidate(
+        {
+          deploymentId: "7004",
+          environment:
+            "staging-payments-reconciliation-settlement-export-eu-central-1",
+          repositoryFullName:
+            "northwind-industries-holdings-eu/payments-reconciliation-settlement-export",
+          verdict: "ruled_out"
+        },
+        { environment: "failed" }
+      )
+    ]
   }
 });
 unclear.endpoint.name =
@@ -551,6 +588,48 @@ test("the overview draws its health checks, then rests", async ({ page }) => {
   await expectRest(page);
   expect(errors).toEqual([]);
 });
+
+for (const width of [375, 1280]) {
+  test(`every deployment shows why it was ruled out at ${width} pixels`, async ({
+    page
+  }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await stub(
+      page,
+      replies({ [INVESTIGATION]: [200, { investigation: investigation() }] })
+    );
+    await page.goto(investigationPath);
+
+    const decision = page.getByRole("region", { name: "How it was decided" });
+    await expect(decision.getByText("Ruled out")).toHaveCount(2);
+    await expect(
+      decision.getByText(/^One fits, so it is linked/)
+    ).toBeVisible();
+
+    // The reason is on the closed tag, and every check is inside.
+    const early = decision.getByRole("listitem").filter({
+      has: page.locator("summary", { hasText: "19 min before" })
+    });
+    await expect(early.locator("summary")).toContainText("4 min too early");
+    await expect(early.getByText("Right environment")).toBeHidden();
+    await early.locator("summary").focus();
+    await page.keyboard.press("Enter");
+    await expect(early.getByText("Right environment")).toBeVisible();
+    await expect(early.locator("ol > li")).toHaveCount(7);
+    await expect(early.getByText("Failed:")).toHaveCount(1);
+
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    for (const scheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      const { violations } = await new AxeBuilder({ page })
+        .include('[aria-labelledby="decision-title"]')
+        .analyze();
+      expect(violations.map(({ id, nodes }) => [id, nodes[0]?.html])).toEqual(
+        []
+      );
+    }
+  });
+}
 
 test("an incident can be rewound by keyboard", async ({ page }) => {
   const errors: string[] = [];

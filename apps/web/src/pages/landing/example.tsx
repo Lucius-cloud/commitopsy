@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 
 import { Perch } from "../../guide/guide";
 import type { Investigation } from "../../api/contracts";
+import { Decision } from "../investigation/decision";
 import { EvidenceDetails } from "../investigation/details";
 import { Folder } from "../../paper/folder";
 import { Teeth } from "../../ui/teeth";
@@ -45,6 +46,37 @@ const run = (
   ...over
 });
 
+type Candidate = Investigation["deploymentDecision"]["candidates"][number];
+
+/** A deployment that passes every check but the one named. */
+const candidate = (
+  minute: number,
+  over: Partial<Candidate>,
+  failed?: string
+): Candidate => ({
+  deploymentId: "9",
+  repositoryFullName: REPOSITORY.repositoryFullName,
+  environment: "production",
+  commitSha: "4f2c9d17be03a5518c6e90d2f4471ab8063de95c",
+  createdAt: at(minute - 1.5),
+  state: "success",
+  reportedAt: at(minute),
+  verdict: failed ? "ruled_out" : "fits",
+  checks: [
+    "environment",
+    "github_access",
+    "recorded",
+    "records_agree",
+    "succeeded",
+    "in_window",
+    "linked"
+  ].map((check) => ({
+    check,
+    outcome: check === failed ? "failed" : "passed"
+  })),
+  ...over
+});
+
 /** Made up, and labelled so on the page. The components are the real ones. */
 const EXAMPLE: Investigation = {
   incident: {
@@ -80,7 +112,17 @@ const EXAMPLE: Investigation = {
     firstRecoveryResultId: 25,
     confirmingRecoveryResultId: 26
   },
-  deploymentSources: [],
+  deploymentSources: [
+    {
+      id: 1,
+      repositoryFullName: REPOSITORY.repositoryFullName,
+      environment: "production",
+      productionWorkflowPath: ".github/workflows/deploy.yml",
+      createdAt: at(-60 * 24 * 30),
+      retiredAt: null,
+      provenanceVerified: true
+    }
+  ],
   deploymentStatuses: [
     {
       id: 1,
@@ -100,6 +142,29 @@ const EXAMPLE: Investigation = {
       environment: "production",
       successfulStatusAt: at(-3)
     }
+  },
+  deploymentDecision: {
+    candidates: [
+      candidate(-3, {}),
+      candidate(
+        -2,
+        {
+          deploymentId: "10",
+          environment: "staging",
+          commitSha: "b81e0c44f6a2d9730e5c1f88a4d27b6390ce512f"
+        },
+        "environment"
+      ),
+      candidate(
+        -19,
+        {
+          deploymentId: "8",
+          commitSha: "07d3ac9152be6f84c0a97e1d3358fb2c64e0a7d1"
+        },
+        "in_window"
+      )
+    ],
+    truncated: false
   },
   workflowEvidence: {
     correlationWindowMs: 900_000,
@@ -214,6 +279,19 @@ export function Example() {
                 row={ROWS.find(({ key }) => key === selected) ?? null}
                 investigation={EXAMPLE}
               />
+            </section>
+            <section
+              aria-labelledby="example-decision"
+              className="border-t border-line p-5 md:p-8"
+            >
+              <h3 id="example-decision" className="text-xl font-semibold">
+                How it was decided
+              </h3>
+              <p className="mt-1 mb-6 max-w-2xl text-pretty text-ink-soft">
+                Every deployment nearby gets the same checks, including the ones
+                that don’t count. Open a tag to see why.
+              </p>
+              <Decision investigation={EXAMPLE} />
             </section>
           </Folder>
         </div>

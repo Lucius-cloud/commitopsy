@@ -12,8 +12,11 @@ import {
 import { toText } from "../src/paper/lines";
 import { incidentReceipt, offset } from "../src/pages/investigation/receipt";
 import {
+  describeCheckedRule,
+  describeDecision,
   describeExclusion,
   describeGaps,
+  oneCheckAway,
   statement,
   timingFinding,
   workflowFinding
@@ -21,6 +24,7 @@ import {
 import { duration } from "../src/ui/time";
 import {
   at,
+  candidate,
   deploymentStatus,
   investigation,
   linkedDeployment,
@@ -37,6 +41,95 @@ const withRuns = (runs: unknown[], over = {}) => {
 };
 
 const keys = (value: Investigation) => buildRows(value).map(({ key }) => key);
+
+describe("the decision", () => {
+  const value = parse(investigation());
+  const say = (
+    check: string,
+    outcome: string,
+    over: Parameters<typeof candidate>[0] = {}
+  ) => describeCheckedRule({ check, outcome }, candidate(over), value).text;
+
+  it("compares the recorded values", () => {
+    expect(say("environment", "failed", { environment: "staging" })).toBe(
+      "It went to staging. This address uses production."
+    );
+    expect(say("succeeded", "failed", { state: "in_progress" })).toBe(
+      "Its last report said “in progress”."
+    );
+    expect(say("in_window", "passed")).toBe(
+      "It last reported 3 min 30 sec before the failure."
+    );
+    expect(say("in_window", "failed", { reportedAt: at(-19) })).toBe(
+      "It last reported 19 min before the failure, 4 min too early."
+    );
+    expect(say("in_window", "failed", { reportedAt: at(-15.001) })).toBe(
+      "It last reported 15 min before the failure, just too early."
+    );
+    expect(say("in_window", "failed", { reportedAt: at(2) })).toBe(
+      "It last reported 2 min after the failure began."
+    );
+  });
+
+  it("guesses nothing that wasn’t recorded", () => {
+    expect(say("in_window", "unknown", { reportedAt: null })).toBe(
+      "When it reported wasn’t recorded."
+    );
+    expect(say("linked", "unknown", { createdAt: null })).toBe(
+      "When it was created wasn’t recorded."
+    );
+  });
+
+  it("copes with a check it doesn’t know", () => {
+    expect(
+      describeCheckedRule(
+        { check: "signed_commit", outcome: "failed" },
+        candidate(),
+        value
+      )
+    ).toEqual({ name: "signed commit", text: "failed" });
+  });
+
+  it("points out a deployment that one check rules out", () => {
+    const away = (
+      over: Parameters<typeof candidate>[0],
+      outcomes: Record<string, string>
+    ) => oneCheckAway(candidate(over, outcomes), value);
+
+    expect(away({}, {})).toBe(false);
+    expect(away({}, { environment: "failed" })).toBe(true);
+    expect(away({}, { linked: "unknown" })).toBe(false);
+    expect(away({}, { environment: "failed", linked: "failed" })).toBe(false);
+    // It came after the failure, so it isn’t nearly anything.
+    expect(away({ reportedAt: at(2) }, { in_window: "failed" })).toBe(false);
+  });
+
+  it("sums up every answer without naming a cause", () => {
+    const sum = (correlation: unknown) =>
+      describeDecision(parse(investigation({ correlation })));
+    const several = (deploymentIds: string[]) =>
+      sum({
+        outcome: "ambiguous",
+        reason: "multiple_successful_deployments",
+        deploymentIds
+      });
+
+    expect(describeDecision(value)).toMatch(/^One fits.*not a cause\.$/);
+    expect(several(["1", "2"])).toBe(
+      "Two fit equally well, so neither is singled out."
+    );
+    expect(several(["1", "2", "3"])).toMatch(/^3 fit equally well/);
+    expect(
+      sum({ outcome: "ambiguous", reason: "conflicting_status_order" })
+    ).toMatch(/none is singled out/);
+    expect(
+      sum({ outcome: "insufficient_evidence", reason: "anything" })
+    ).toMatch(/none is singled out/);
+    expect(sum({ outcome: "unmatched", reason: "anything" })).toMatch(
+      /^None fits/
+    );
+  });
+});
 
 describe("the receipt", () => {
   const print = (value: Investigation, now = Date.parse(at(30))) =>

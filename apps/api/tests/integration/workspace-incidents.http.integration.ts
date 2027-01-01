@@ -1328,6 +1328,21 @@ describe(
           "commitopsy-integration/investigation-service"
         );
 
+        // The same decision, rule by rule.
+        expect(investigation.deploymentDecision).toMatchObject({
+          truncated: false,
+          candidates: [
+            {
+              deploymentId:
+                investigation.correlation.deployment.deploymentId,
+              verdict: "fits"
+            }
+          ]
+        });
+        expect(
+          JSON.stringify(investigation.deploymentDecision)
+        ).not.toContain("installation");
+
         expect(investigation.truncation).toEqual({
           healthChecks: false,
           deploymentStatuses: false

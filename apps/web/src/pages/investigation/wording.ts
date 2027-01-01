@@ -1,4 +1,8 @@
-import type { HealthCheck, Investigation } from "../../api/contracts";
+import type {
+  DeploymentCandidate,
+  HealthCheck,
+  Investigation
+} from "../../api/contracts";
 import { clock, duration } from "../../ui/time";
 import type { EvidenceRow } from "./model";
 
@@ -101,6 +105,153 @@ export function timingFinding(investigation: Investigation): Finding {
     strength: STRENGTHS[correlation.outcome] ?? "Unclear",
     text: say(TIMING_REASONS, correlation.reason ?? correlation.outcome)
   };
+}
+
+const VERDICTS: Words = {
+  fits: "Fits",
+  ruled_out: "Ruled out",
+  unclear: "Can’t tell"
+};
+
+export const describeVerdict = (verdict: string) =>
+  VERDICTS[verdict] ?? readable(verdict);
+
+type CheckedRule = DeploymentCandidate["checks"][number];
+
+/**
+ * A deployment that only one check rules out may still be worth a look. One
+ * that came after the failure is not, whatever else is true about it.
+ */
+export const oneCheckAway = (
+  { checks, reportedAt }: DeploymentCandidate,
+  { incident }: Investigation
+) =>
+  reportedAt !== null &&
+  Date.parse(reportedAt) <= Date.parse(incident.startedAt) &&
+  checks.filter(({ outcome }) => outcome !== "passed").length === 1 &&
+  checks.some(({ outcome }) => outcome === "failed");
+
+/** One check in words, with the recorded values it compared. */
+export function describeCheckedRule(
+  { check, outcome }: CheckedRule,
+  candidate: DeploymentCandidate,
+  investigation: Investigation
+): { name: string; text: string } {
+  const passed = outcome === "passed";
+  const failed = outcome === "failed";
+  const windowMs = investigation.workflowEvidence.correlationWindowMs;
+
+  switch (check) {
+    case "environment": {
+      const used = [
+        ...new Set(
+          investigation.deploymentSources
+            .filter(
+              (source) =>
+                source.provenanceVerified &&
+                source.repositoryFullName === candidate.repositoryFullName
+            )
+            .map((source) => source.environment)
+        )
+      ].join(" or ");
+      return {
+        name: "Right environment",
+        text: passed
+          ? `It went to ${candidate.environment}.`
+          : failed
+            ? `It went to ${candidate.environment}.${used ? ` This address uses ${used}.` : ""}`
+            : "Its records don’t settle where it went."
+      };
+    }
+    case "github_access":
+      return {
+        name: "Verified GitHub access",
+        text: passed
+          ? "It came through the GitHub access that was linked."
+          : "It came through other GitHub access than the one linked."
+      };
+    case "recorded":
+      return {
+        name: "ID and times recorded",
+        text: passed
+          ? "Nothing is missing."
+          : "An ID or a time is missing or can’t be right, and it isn’t guessed."
+      };
+    case "records_agree":
+      return {
+        name: "Records agree",
+        text: passed
+          ? "Its events don’t contradict each other."
+          : "Its events contradict each other."
+      };
+    case "succeeded":
+      return {
+        name: "Succeeded",
+        text: passed
+          ? "Its last report was a success."
+          : failed
+            ? `Its last report said “${readable(candidate.state ?? "no state")}”.`
+            : "Its last report isn’t clear."
+      };
+    case "in_window":
+      return {
+        name: `Within ${duration(windowMs)} before`,
+        text: describeTiming(candidate, investigation, windowMs, passed)
+      };
+    case "linked":
+      return {
+        name: "Linked when it was created",
+        text: passed
+          ? "This address was already linked to it."
+          : failed
+            ? "This address wasn’t linked to it then."
+            : candidate.createdAt === null
+              ? "When it was created wasn’t recorded."
+              : "Its records don’t settle which link applied."
+      };
+    default:
+      return { name: readable(check), text: readable(outcome) };
+  }
+}
+
+function describeTiming(
+  { reportedAt }: DeploymentCandidate,
+  { incident }: Investigation,
+  windowMs: number,
+  passed: boolean
+) {
+  if (reportedAt === null) return "When it reported wasn’t recorded.";
+
+  const gap = Date.parse(incident.startedAt) - Date.parse(reportedAt);
+  if (gap < 0) {
+    return `It last reported ${duration(-gap)} after the failure began.`;
+  }
+
+  const reported = `It last reported ${duration(gap)} before the failure`;
+  if (passed) return `${reported}.`;
+  // Less than half a second would read as nothing.
+  const over = gap - windowMs;
+  return over < 500
+    ? `${reported}, just too early.`
+    : `${reported}, ${duration(over)} too early.`;
+}
+
+/** How the tags add up to the answer. */
+export function describeDecision({
+  correlation: { outcome, reason, deploymentIds = [] }
+}: Investigation): string {
+  if (outcome === "associated") {
+    return "One fits, so it is linked. That is timing, not a cause.";
+  }
+  if (outcome === "unmatched") {
+    return "None fits, so none is linked by its timing.";
+  }
+  if (reason === "multiple_successful_deployments") {
+    return deploymentIds.length === 2
+      ? "Two fit equally well, so neither is singled out."
+      : `${deploymentIds.length} fit equally well, so none is singled out.`;
+  }
+  return "At least one can’t be judged from its records, so none is singled out.";
 }
 
 const WORKFLOW_REASONS: Words = {

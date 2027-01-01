@@ -124,6 +124,19 @@ const workflowRun = z.object({
   push: z.object({ status: z.string() })
 });
 
+/** A deployment near the failure, with the outcome of every check. */
+const deploymentCandidate = z.object({
+  deploymentId: z.string().nullable(),
+  repositoryFullName: z.string(),
+  environment: z.string().nullable(),
+  commitSha: z.string().nullable(),
+  createdAt: timestamp.nullable(),
+  state: z.string().nullable(),
+  reportedAt: timestamp.nullable(),
+  verdict: z.string(),
+  checks: z.array(z.object({ check: z.string(), outcome: z.string() }))
+});
+
 export const investigationSchema = z.object({
   investigation: z.object({
     incident: z.object({
@@ -177,6 +190,10 @@ export const investigationSchema = z.object({
         })
         .optional(),
       deploymentIds: z.array(z.string()).optional()
+    }),
+    deploymentDecision: z.object({
+      candidates: z.array(deploymentCandidate),
+      truncated: z.boolean()
     }),
     workflowEvidence: z.object({
       correlationWindowMs: z.number().positive(),
@@ -245,6 +262,7 @@ export type Endpoint = z.infer<typeof endpointsSchema>["endpoints"][number];
 export type Investigation = z.infer<
   typeof investigationSchema
 >["investigation"];
+export type DeploymentCandidate = z.infer<typeof deploymentCandidate>;
 export type WorkflowRun = z.infer<typeof workflowRun>;
 export type HealthCheck = z.infer<typeof healthCheck>;
 export type IncidentPage = z.infer<typeof incidentsSchema>;

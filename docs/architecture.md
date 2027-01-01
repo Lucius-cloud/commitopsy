@@ -36,6 +36,12 @@ Evidence is not stored with an incident. It is worked out from the recorded even
 
 A deployment is only linked if exactly one fits: it succeeded, in the mapped environment, within 15 minutes before the first failure, and its mapping existed when the deployment was created. Several candidates are reported as ambiguous, and missing data as insufficient. Every result carries `causation: "not_established"`.
 
+### Showing the decision
+
+`evaluateDeployments` makes seven checks on every deployment near a failure: environment, GitHub access, recorded ID and times, consistent records, success, the time window, and a link that was active when it was created. Each check passes, fails or stays unknown; nothing is guessed. The result is derived from those checks and from nothing else, so the explanation can't drift away from the decision. A seeded test makes thousands of incidents and reads the result back from the checks.
+
+Deployments the rules already exclude, from a day before the failure to an hour after, are loaded by a second, limited query. They are explained, but kept out of the evidence that decides. Events without verified GitHub access are never listed: nothing shows that they belong to the workspace asking.
+
 ## Alerts
 
 Emails are claimed in the database before they are sent, and released if sending fails. A claim is a timestamp on the incident, so a restart doesn't send an email twice. Only incidents from the last hour are considered, only the owner's verified address is used, and one endpoint causes at most one "opened" email in 30 minutes. Emails state facts and link to the incident; they never name a cause.

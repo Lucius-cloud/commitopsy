@@ -107,7 +107,8 @@ function readDeploymentCreatedAt(
  * - The incident's four lifecycle evidence references.
  * - Complete deployment-source mapping history.
  * - Installation-attributed deployment-status events.
- * - The existing deterministic deployment correlation result.
+ * - The existing deterministic deployment correlation result, with the
+ *   outcome of every rule for each deployment near the incident.
  * - Production workflow evidence, evaluated separately from that result.
  *
  * Histories are bounded to protect the API from unbounded responses.
@@ -739,16 +740,16 @@ export class DrizzleIncidentInvestigationRepository {
     // 8. Reuse the existing deterministic correlation decision
     // -------------------------------------------------------------------------
 
-    const correlation =
+    const evaluation =
       await this.correlationRepository
-        .correlateForWorkspace({
+        .evaluateForWorkspace({
           incidentId,
           workspaceId
         });
 
     // The incident may have been deleted between the initial lookup
     // and the correlation query.
-    if (correlation === null) {
+    if (evaluation === null) {
       return null;
     }
 
@@ -818,7 +819,9 @@ export class DrizzleIncidentInvestigationRepository {
 
       deploymentStatuses,
 
-      correlation,
+      correlation: evaluation.correlation,
+
+      deploymentDecision: evaluation.deploymentDecision,
 
       workflowEvidence,
 

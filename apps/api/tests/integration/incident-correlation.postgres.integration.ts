@@ -822,6 +822,179 @@ describe("Incident correlation PostgreSQL integration", () => {
   });
 
   // ---------------------------------------------------------------------------
+  // Explaining every deployment that was considered
+  // ---------------------------------------------------------------------------
+
+  async function createDecisionFixture(name: string) {
+    const endpointId = await createEndpoint(
+      getPrimaryWorkspaceId(),
+      name
+    );
+    const incident = await createIncident(endpointId);
+    const installation = await createInstallation(
+      getPrimaryWorkspaceId()
+    );
+    const repositoryId = newRepositoryId();
+
+    const minutes = (value: number) =>
+      new Date(incident.startedAt.getTime() + value * 60_000);
+
+    await createDeploymentMapping({
+      endpointId,
+      installationRecordId: installation.recordId,
+      repositoryId,
+      repositoryFullName: "acme/commitopsy",
+      environment: "production",
+      createdAt: minutes(-7 * 24 * 60)
+    });
+
+    const deploy = async (
+      minute: number,
+      overrides: Partial<DeploymentStatusFixture> = {}
+    ) => {
+      const deploymentId = newGithubResourceId();
+
+      await insertDeploymentStatus({
+        installationRecordId: installation.recordId,
+        repositoryId,
+        repositoryFullName: "acme/commitopsy",
+        sourceEventId: newGithubResourceId(),
+        deploymentId,
+        environment: "production",
+        state: "success",
+        occurredAt: minutes(minute),
+        deploymentCreatedAt: minutes(minute - 1).toISOString(),
+        ...overrides
+      });
+
+      return deploymentId;
+    };
+
+    const evaluate = (
+      workspaceId = getPrimaryWorkspaceId()
+    ) =>
+      correlationRepository.evaluateForWorkspace({
+        incidentId: incident.id,
+        workspaceId
+      });
+
+    return { deploy, evaluate, installation };
+  }
+
+  it("explains the deployments it rules out without changing the result", async () => {
+    const { deploy, evaluate, installation } =
+      await createDecisionFixture("Decision explanation test");
+
+    const fits = await deploy(-4);
+    const before = await evaluate();
+
+    const early = await deploy(-19);
+    const staging = await deploy(-2, {
+      environment: "staging"
+    });
+    const late = await deploy(2);
+
+    // None of these may be listed.
+    const longAgo = await deploy(-25 * 60);
+    const muchLater = await deploy(61);
+    const unverified = await deploy(-3, {
+      installationRecordId: null
+    });
+    const otherInstallation = await createInstallation(
+      getPrimaryWorkspaceId()
+    );
+    const unrelated = await deploy(-3, {
+      installationRecordId: otherInstallation.recordId
+    });
+
+    const after = await evaluate();
+
+    expect(after?.correlation).toMatchObject({
+      outcome: "associated",
+      deployment: { deploymentId: fits }
+    });
+    expect(after?.correlation).toEqual(before?.correlation);
+
+    expect(
+      after?.deploymentDecision.candidates.map(
+        ({ deploymentId, verdict, checks }) => ({
+          deploymentId,
+          verdict,
+          notPassed: checks
+            .filter(({ outcome }) => outcome !== "passed")
+            .map(({ check, outcome }) => `${check} ${outcome}`)
+        })
+      )
+    ).toEqual([
+      { deploymentId: fits, verdict: "fits", notPassed: [] },
+      {
+        deploymentId: staging,
+        verdict: "ruled_out",
+        notPassed: ["environment failed"]
+      },
+      {
+        deploymentId: late,
+        verdict: "ruled_out",
+        notPassed: ["in_window failed"]
+      },
+      {
+        deploymentId: early,
+        verdict: "ruled_out",
+        notPassed: ["in_window failed"]
+      }
+    ]);
+    expect(after?.deploymentDecision.truncated).toBe(false);
+
+    const serialized = JSON.stringify(after);
+
+    for (const hidden of [
+      longAgo,
+      muchLater,
+      unverified,
+      unrelated,
+      installation.recordId,
+      otherInstallation.recordId
+    ]) {
+      expect(serialized).not.toContain(hidden);
+    }
+  });
+
+  it("lists the nearest deployments and reports that others exist", async () => {
+    const { deploy, evaluate } = await createDecisionFixture(
+      "Decision limit test"
+    );
+
+    const fits = await deploy(-10);
+    const early = [];
+
+    for (let index = 0; index < 21; index += 1) {
+      early.push(await deploy(-20 - index));
+    }
+
+    const result = await evaluate();
+
+    expect(
+      result?.deploymentDecision.candidates.map(
+        ({ deploymentId }) => deploymentId
+      )
+    ).toEqual([fits, ...early.slice(0, 19)]);
+    expect(result?.deploymentDecision.truncated).toBe(true);
+  });
+
+  it("explains nothing to another workspace", async () => {
+    const { deploy, evaluate } = await createDecisionFixture(
+      "Decision isolation test"
+    );
+    await deploy(-4);
+
+    expect(
+      await evaluate(
+        await createWorkspace("Decision isolation outsider")
+      )
+    ).toBeNull();
+  });
+
+  // ---------------------------------------------------------------------------
   // Historical mapping resolution across installations
   // ---------------------------------------------------------------------------
 

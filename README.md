@@ -17,6 +17,7 @@ Commitopsy does that, and it is strict about what it claims. "Deployed three min
 3. **Link.** You say which repository, workflow and environment deploy an endpoint.
 4. **Compare.** For an incident, Commitopsy looks for successful deployments to that environment in the 15 minutes before the first failure, and for the workflow runs behind them.
 5. **Show.** You get a timeline you can rewind, the suspects, and how each one is linked: named by GitHub, the same commit only, or not recorded. The incident is also itemised as a receipt you can copy into a chat or a postmortem.
+6. **Explain.** Every deployment near the failure gets the same seven checks, and you can open each one to see what passed and what didn't: wrong environment, four minutes too early, or a time that was never recorded. The answer is worked out from those checks, so it can't disagree with them.
 
 Workspace owners can also get an email when an incident opens and when it closes.
 

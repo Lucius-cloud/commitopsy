@@ -134,7 +134,9 @@ async function createEndpoint(
       name: `Deployment source endpoint ${randomUUID()}`,
       url: `https://${randomUUID()}.example.invalid/health`,
       intervalSeconds: 60,
-      enabled: true
+      // A development server using this database would check it otherwise, and
+      // its results would block the cleanup below.
+      enabled: false
     })
     .returning({
       id: monitoredEndpoints.id

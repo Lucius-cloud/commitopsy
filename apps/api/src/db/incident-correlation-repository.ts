@@ -7,7 +7,9 @@ import {
   inArray,
   isNull,
   lte,
-  or
+  not,
+  or,
+  sql
 } from "drizzle-orm";
 
 import type {
@@ -24,9 +26,10 @@ import {
 } from "./schema.js";
 
 import {
-  correlateIncident,
   DEFAULT_CORRELATION_WINDOW_MS,
+  evaluateDeployments,
   MAX_CORRELATION_WINDOW_MS,
+  type DeploymentCandidate,
   type IncidentCorrelationResult
 } from "../incidents/correlate-incident.js";
 
@@ -47,6 +50,29 @@ export interface CorrelateIncidentForWorkspaceInput {
  */
 export type WorkspaceIncidentCorrelation =
   IncidentCorrelationResult | null;
+
+/** Why each deployment near the incident was associated, or was not. */
+export interface DeploymentDecision {
+  candidates: DeploymentCandidate[];
+
+  // Further deployments exist that are not listed.
+  truncated: boolean;
+}
+
+export type WorkspaceIncidentEvaluation = {
+  correlation: IncidentCorrelationResult;
+  deploymentDecision: DeploymentDecision;
+} | null;
+
+/**
+ * How far around the incident excluded deployments are looked up. They are
+ * listed with the reason, and can never change the result.
+ */
+const NEARBY_BEFORE_MS = MAX_CORRELATION_WINDOW_MS;
+const NEARBY_AFTER_MS = 60 * 60 * 1000;
+
+const MAX_NEARBY_STATUSES = 200;
+const MAX_LISTED_DEPLOYMENTS = 20;
 
 // -----------------------------------------------------------------------------
 // Persisted deployment metadata
@@ -128,6 +154,8 @@ function readDeploymentCreatedAt(
  *   and installations are loaded.
  * - Status timestamps are bounded by the configured correlation window.
  * - Missing source timestamps are retained as insufficient evidence.
+ * - Deployments outside those bounds are loaded separately, in limited
+ *   numbers, and only to explain why they were excluded.
  *
  * This repository does not mutate incidents or GitHub event records.
  */
@@ -143,6 +171,18 @@ export class DrizzleIncidentCorrelationRepository {
   async correlateForWorkspace(
     input: CorrelateIncidentForWorkspaceInput
   ): Promise<WorkspaceIncidentCorrelation> {
+    const evaluation = await this.evaluateForWorkspace(input);
+
+    return evaluation?.correlation ?? null;
+  }
+
+  /**
+   * Calculates the same correlation, together with the outcome of every
+   * rule for each deployment near the incident.
+   */
+  async evaluateForWorkspace(
+    input: CorrelateIncidentForWorkspaceInput
+  ): Promise<WorkspaceIncidentEvaluation> {
     const {
       incidentId,
       workspaceId,
@@ -246,16 +286,6 @@ export class DrizzleIncidentCorrelationRepository {
         asc(endpointDeploymentSources.id)
       );
 
-    // No mapping means there can be no deployment association.
-    if (mappings.length === 0) {
-      return correlateIncident({
-        incident,
-        mappings: [],
-        deploymentStatuses: [],
-        windowMs
-      });
-    }
-
     // -------------------------------------------------------------------------
     // 4. Restrict evidence lookup to verified mapping provenance
     // -------------------------------------------------------------------------
@@ -273,15 +303,24 @@ export class DrizzleIncidentCorrelationRepository {
       )
     ];
 
-    // A legacy-only mapping history cannot establish verified attribution.
+    // No mapping means there can be no deployment association, and a
+    // legacy-only mapping history cannot establish verified attribution.
     // Do not query legacy events as potential deployment evidence.
     if (installationRecordIds.length === 0) {
-      return correlateIncident({
+      const { correlation, candidates } = evaluateDeployments({
         incident,
         mappings,
         deploymentStatuses: [],
         windowMs
       });
+
+      return {
+        correlation,
+        deploymentDecision: {
+          candidates,
+          truncated: false
+        }
+      };
     }
 
     const repositoryIds = [
@@ -337,47 +376,55 @@ export class DrizzleIncidentCorrelationRepository {
     // 6. Load installation-verified deployment-status events
     // -------------------------------------------------------------------------
 
+    const statusColumns = {
+      id: githubEvents.id,
+
+      installationRecordId:
+        githubEvents.installationRecordId,
+
+      repositoryId: githubEvents.repositoryId,
+      repositoryFullName: githubEvents.repositoryFullName,
+      sourceEventId: githubEvents.sourceEventId,
+      deploymentId: githubEvents.deploymentId,
+      deploymentEnvironment:
+        githubEvents.deploymentEnvironment,
+      deploymentState: githubEvents.deploymentState,
+      commitSha: githubEvents.commitSha,
+      occurredAt: githubEvents.occurredAt,
+      summary: githubEvents.summary
+    };
+
+    const verifiedStatusCondition = and(
+      eq(
+        githubEvents.eventName,
+        "deployment_status"
+      ),
+
+      inArray(
+        githubEvents.repositoryId,
+        repositoryIds
+      ),
+
+      // Legacy events with NULL provenance are excluded.
+      // Events from unrelated installations are not loaded.
+      inArray(
+        githubEvents.installationRecordId,
+        installationRecordIds
+      )
+    );
+
+    const decisiveCondition = and(
+      environmentCondition,
+      timestampCondition
+    )!;
+
     const deploymentStatusRows = await this.db
-      .select({
-        id: githubEvents.id,
-
-        installationRecordId:
-          githubEvents.installationRecordId,
-
-        repositoryId: githubEvents.repositoryId,
-        repositoryFullName: githubEvents.repositoryFullName,
-        sourceEventId: githubEvents.sourceEventId,
-        deploymentId: githubEvents.deploymentId,
-        deploymentEnvironment:
-          githubEvents.deploymentEnvironment,
-        deploymentState: githubEvents.deploymentState,
-        commitSha: githubEvents.commitSha,
-        occurredAt: githubEvents.occurredAt,
-        summary: githubEvents.summary
-      })
+      .select(statusColumns)
       .from(githubEvents)
       .where(
         and(
-          eq(
-            githubEvents.eventName,
-            "deployment_status"
-          ),
-
-          inArray(
-            githubEvents.repositoryId,
-            repositoryIds
-          ),
-
-          // Legacy events with NULL provenance are excluded.
-          // Events from unrelated installations are not loaded.
-          inArray(
-            githubEvents.installationRecordId,
-            installationRecordIds
-          ),
-
-          environmentCondition,
-
-          timestampCondition
+          verifiedStatusCondition,
+          decisiveCondition
         )
       )
       .orderBy(
@@ -385,27 +432,79 @@ export class DrizzleIncidentCorrelationRepository {
         asc(githubEvents.id)
       );
 
+    // Nearby deployments of the same repositories that the rules exclude,
+    // nearest to the incident first.
+    const nearbyRows = await this.db
+      .select(statusColumns)
+      .from(githubEvents)
+      .where(
+        and(
+          verifiedStatusCondition,
+
+          gte(
+            githubEvents.occurredAt,
+            new Date(
+              incident.startedAt.getTime() -
+                NEARBY_BEFORE_MS
+            )
+          ),
+
+          lte(
+            githubEvents.occurredAt,
+            new Date(
+              incident.startedAt.getTime() +
+                NEARBY_AFTER_MS
+            )
+          ),
+
+          not(decisiveCondition)
+        )
+      )
+      .orderBy(
+        sql`abs(extract(epoch from ${githubEvents.occurredAt} - ${incident.startedAt.toISOString()}::timestamptz))`,
+        asc(githubEvents.id)
+      )
+      .limit(MAX_NEARBY_STATUSES + 1);
+
     // -------------------------------------------------------------------------
     // 7. Restore deployment creation timestamps from persisted summaries
     // -------------------------------------------------------------------------
 
-    const deploymentStatuses = deploymentStatusRows.map(
-      ({ summary, ...status }) => ({
-        ...status,
-        deploymentCreatedAt:
-          readDeploymentCreatedAt(summary)
-      })
-    );
+    const withCreationTime = ({
+      summary,
+      ...status
+    }: (typeof deploymentStatusRows)[number]) => ({
+      ...status,
+      deploymentCreatedAt:
+        readDeploymentCreatedAt(summary)
+    });
 
     // -------------------------------------------------------------------------
     // 8. Evaluate the evidence using the pure domain service
     // -------------------------------------------------------------------------
 
-    return correlateIncident({
+    const { correlation, candidates } = evaluateDeployments({
       incident,
       mappings,
-      deploymentStatuses,
+      deploymentStatuses:
+        deploymentStatusRows.map(withCreationTime),
+      nearbyStatuses: nearbyRows
+        .slice(0, MAX_NEARBY_STATUSES)
+        .map(withCreationTime),
       windowMs
     });
+
+    return {
+      correlation,
+      deploymentDecision: {
+        candidates: candidates.slice(
+          0,
+          MAX_LISTED_DEPLOYMENTS
+        ),
+        truncated:
+          candidates.length > MAX_LISTED_DEPLOYMENTS ||
+          nearbyRows.length > MAX_NEARBY_STATUSES
+      }
+    };
   }
 }

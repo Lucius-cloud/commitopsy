@@ -12,6 +12,7 @@ import { Perch } from "../../guide/guide";
 import { PageTitle, panelInset, Section } from "../../ui/page";
 import { dateTime, duration, timeZone } from "../../ui/time";
 import { Landscape } from "../landscape";
+import { Decision } from "./decision";
 import { EvidenceDetails } from "./details";
 import { associatedKeys, buildRows, limitRows, sourceAtFailure } from "./model";
 import { Folder } from "../../paper/folder";
@@ -291,6 +292,19 @@ function Report({
               />
             </section>
           </Folder>
+
+          <section aria-labelledby="decision-title" className="mt-14">
+            <h2 id="decision-title" className="text-xl font-semibold">
+              How it was decided
+            </h2>
+            <p className="mt-1 mb-6 max-w-2xl text-pretty text-ink-soft">
+              Every deployment from a day before the failure to an hour after
+              gets the same checks. Open a tag to see them. Events without
+              verified GitHub access aren’t listed, because they could belong to
+              someone else.
+            </p>
+            <Decision investigation={investigation} />
+          </section>
         </div>
         <IncidentReceipt lines={bill} />
       </div>

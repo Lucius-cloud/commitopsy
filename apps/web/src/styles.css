@@ -387,6 +387,39 @@
   }
 }
 
+/* A parcel tag: two corners cut off, and a hole for its twine. */
+@utility parcel-tag {
+  clip-path: polygon(
+    1.25rem 0,
+    100% 0,
+    100% 100%,
+    1.25rem 100%,
+    0 calc(100% - 1.25rem),
+    0 1.25rem
+  );
+  mask: radial-gradient(
+    circle at 1.75rem 2.75rem,
+    transparent 0.4375rem,
+    #000 calc(0.4375rem + 0.5px)
+  );
+}
+
+/* A mark being made by hand, when the tag it is on is opened. */
+@utility pen-stroke {
+  stroke-dasharray: 1;
+
+  @media (prefers-reduced-motion: no-preference) {
+    animation: pen-stroke 140ms var(--ease-out) backwards;
+  }
+}
+
+@keyframes pen-stroke {
+  from {
+    opacity: 0;
+    stroke-dashoffset: 1;
+  }
+}
+
 /* A tab cut from the card, sloping down on its right. */
 @utility folder-tab {
   border-top-left-radius: 0.75rem;

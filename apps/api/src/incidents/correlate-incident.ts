@@ -98,15 +98,72 @@ export type IncidentCorrelationResult =
       affectedEventIds: number[];
     };
 
+export type DeploymentCheckName =
+  // It targeted an environment mapped for its repository.
+  | "environment"
+  // It arrived through the GitHub App installation of that mapping.
+  | "github_access"
+  // Its identity and source times are recorded and possible.
+  | "recorded"
+  // Its events agree on when it was created and where it went.
+  | "records_agree"
+  // Its latest known status was success.
+  | "succeeded"
+  // That status falls inside the correlation window.
+  | "in_window"
+  // Exactly one mapping was active when it was created.
+  | "linked";
+
+/** unknown: the evidence does not settle it. It is never guessed. */
+export type DeploymentCheckOutcome = "passed" | "failed" | "unknown";
+
+/**
+ * fits: every check passed.
+ * ruled_out: it cannot be associated, whatever is still unknown about it.
+ * unclear: it might fit, so no other deployment can be singled out either.
+ */
+export type DeploymentVerdict = "fits" | "ruled_out" | "unclear";
+
+export interface DeploymentCandidate {
+  // NULL when the event did not identify its deployment.
+  deploymentId: string | null;
+  repositoryFullName: string;
+  environment: string | null;
+  commitSha: string | null;
+  createdAt: Date | null;
+
+  // The status the checks were made against, and when it occurred.
+  state: string | null;
+  reportedAt: Date | null;
+
+  verdict: DeploymentVerdict;
+  checks: Array<{
+    check: DeploymentCheckName;
+    outcome: DeploymentCheckOutcome;
+  }>;
+}
+
+export interface DeploymentEvaluation {
+  correlation: IncidentCorrelationResult;
+
+  // Every deployment that was considered, those that fit first and then by
+  // distance from the start of the incident.
+  candidates: DeploymentCandidate[];
+}
+
 // -----------------------------------------------------------------------------
 // Internal helpers
 // -----------------------------------------------------------------------------
 
-interface StatusGroup {
-  repositoryId: string;
-  installationRecordId: string;
-  deploymentId: string;
-  statuses: DeploymentStatusForCorrelation[];
+interface EvaluatedDeployment {
+  candidate: DeploymentCandidate;
+  checks: Record<DeploymentCheckName, DeploymentCheckOutcome>;
+
+  // Set only when every check passed.
+  deployment: CorrelatedDeployment | null;
+
+  // Makes the order of candidates independent of the order of events.
+  firstEventId: number;
 }
 
 function isValidDate(value: Date): boolean {
@@ -144,13 +201,68 @@ function isMappingActiveAt(
  *
  * Status events from different GitHub App installations must never
  * be combined into one deployment status history.
+ *
+ * An event that does not name its deployment stands on its own.
  */
 function statusGroupKey(
-  repositoryId: string,
-  installationRecordId: string,
-  deploymentId: string
+  status: DeploymentStatusForCorrelation
 ): string {
-  return `${repositoryId}:${installationRecordId}:${deploymentId}`;
+  return JSON.stringify(
+    status.deploymentId
+      ? [
+          status.repositoryId,
+          status.installationRecordId,
+          status.deploymentId
+        ]
+      : [status.id]
+  );
+}
+
+function groupStatuses(
+  statuses: DeploymentStatusForCorrelation[]
+): Map<string, DeploymentStatusForCorrelation[]> {
+  const groups = new Map<
+    string,
+    DeploymentStatusForCorrelation[]
+  >();
+
+  for (const status of statuses) {
+    const key = statusGroupKey(status);
+    const group = groups.get(key);
+
+    if (group) {
+      group.push(status);
+    } else {
+      groups.set(key, [status]);
+    }
+  }
+
+  return groups;
+}
+
+/**
+ * Never substitute webhook receipt time for source occurrence time.
+ *
+ * Missing deployment creation timestamps are also insufficient,
+ * because mapping history must be evaluated at deployment creation.
+ */
+function isCompletelyRecorded(
+  status: DeploymentStatusForCorrelation
+): boolean {
+  return (
+    Number.isSafeInteger(status.id) &&
+    status.id > 0 &&
+    Boolean(status.deploymentId) &&
+    Boolean(status.sourceEventId) &&
+    Boolean(status.deploymentEnvironment) &&
+    Boolean(status.deploymentState) &&
+    status.occurredAt !== null &&
+    isValidDate(status.occurredAt) &&
+    status.deploymentCreatedAt !== null &&
+    isValidDate(status.deploymentCreatedAt) &&
+    status.deploymentCreatedAt.getTime() <=
+      status.occurredAt.getTime()
+  );
 }
 
 /**
@@ -179,9 +291,292 @@ function uniqueSortedDeploymentIds(
   return [...new Set(ids)].sort();
 }
 
+function passedIf(
+  condition: boolean
+): DeploymentCheckOutcome {
+  return condition ? "passed" : "failed";
+}
+
+// -----------------------------------------------------------------------------
+// Checks for one deployment
+// -----------------------------------------------------------------------------
+
+/**
+ * Makes every check for one deployment.
+ *
+ * The correlation result is derived from these outcomes, so an explanation
+ * can never disagree with the decision it explains.
+ *
+ * decides: the events are evidence for the result. Otherwise the deployment
+ * is only explained, and has already been ruled out by the caller.
+ */
+function evaluateDeployment(
+  statuses: DeploymentStatusForCorrelation[],
+  context: {
+    verifiedMappings: DeploymentSourceForCorrelation[];
+    windowStart: number;
+    incidentTime: number;
+    decides: boolean;
+  }
+): EvaluatedDeployment {
+  const {
+    verifiedMappings,
+    windowStart,
+    incidentTime,
+    decides
+  } = context;
+
+  const dated = statuses
+    .filter(
+      (status) =>
+        status.occurredAt !== null &&
+        isValidDate(status.occurredAt)
+    )
+    .sort(compareStatuses);
+
+  const timeOf = (status: DeploymentStatusForCorrelation) =>
+    status.occurredAt!.getTime();
+
+  const before = dated.filter(
+    (status) => timeOf(status) <= incidentTime
+  );
+  const inWindow = before.filter(
+    (status) => timeOf(status) >= windowStart
+  );
+
+  // What counts is what was known about it when the incident began. Later
+  // statuses matter only for a deployment that reported nothing until then.
+  const history =
+    inWindow.length > 0
+      ? inWindow
+      : before.length > 0
+        ? before
+        : dated;
+
+  const latest = history[history.length - 1];
+  const described =
+    latest ??
+    statuses.reduce((left, right) =>
+      left.id > right.id ? left : right
+    );
+
+  const createdAt =
+    described.deploymentCreatedAt !== null &&
+    isValidDate(described.deploymentCreatedAt)
+      ? described.deploymentCreatedAt
+      : null;
+
+  // Identity and times
+  const recorded: DeploymentCheckOutcome =
+    statuses.every(isCompletelyRecorded)
+      ? "passed"
+      : "unknown";
+
+  // Consistent metadata
+  const createdOnce =
+    new Set(
+      history.map(
+        (status) =>
+          status.deploymentCreatedAt?.getTime() ?? null
+      )
+    ).size <= 1;
+  const oneEnvironment =
+    new Set(
+      history.map((status) => status.deploymentEnvironment)
+    ).size <= 1;
+  const recordsAgree: DeploymentCheckOutcome =
+    createdOnce && oneEnvironment ? "passed" : "unknown";
+
+  // Mapped environment
+  let mappings = verifiedMappings.filter(
+    (mapping) =>
+      mapping.repositoryId === described.repositoryId
+  );
+  const inEnvironment = mappings.filter(
+    (mapping) =>
+      mapping.environment === described.deploymentEnvironment
+  );
+  const environment: DeploymentCheckOutcome =
+    !oneEnvironment || !described.deploymentEnvironment
+      ? "unknown"
+      : passedIf(inEnvironment.length > 0);
+
+  // Each mapping check looks only at mappings that passed the one before, or
+  // at all of them when none did. That way every failure stands for itself.
+  if (inEnvironment.length > 0) {
+    mappings = inEnvironment;
+  }
+
+  // Installation of that mapping
+  const throughInstallation = mappings.filter(
+    (mapping) =>
+      mapping.installationRecordId ===
+      described.installationRecordId
+  );
+  const githubAccess = passedIf(
+    throughInstallation.length > 0
+  );
+
+  if (throughInstallation.length > 0) {
+    mappings = throughInstallation;
+  }
+
+  // Historical mapping at DEPLOYMENT CREATION time
+  const activeMappings =
+    createdAt === null
+      ? []
+      : mappings.filter((mapping) =>
+          isMappingActiveAt(mapping, createdAt)
+        );
+  const linked: DeploymentCheckOutcome =
+    createdAt === null ||
+    !createdOnce ||
+    activeMappings.length > 1
+      ? "unknown"
+      : passedIf(activeMappings.length === 1);
+
+  // Latest status. Different states at the same moment settle nothing.
+  const latestStates = new Set(
+    latest
+      ? history
+          .filter(
+            (status) => timeOf(status) === timeOf(latest)
+          )
+          .map((status) => status.deploymentState)
+      : []
+  );
+  const succeeded: DeploymentCheckOutcome =
+    latestStates.size !== 1 || !latest?.deploymentState
+      ? "unknown"
+      : passedIf(latest.deploymentState === "success");
+
+  const checks: EvaluatedDeployment["checks"] = {
+    environment,
+    github_access: githubAccess,
+    recorded,
+    records_agree: recordsAgree,
+    succeeded,
+    in_window: latest
+      ? passedIf(inWindow.length > 0)
+      : "unknown",
+    linked
+  };
+
+  // Contradictory or missing records inside the window leave the whole result
+  // open, even if something else about the deployment would rule it out.
+  const leavesResultOpen =
+    decides &&
+    (
+      recorded === "unknown" ||
+      (
+        checks.in_window === "passed" &&
+        (
+          recordsAgree === "unknown" ||
+          succeeded === "unknown"
+        )
+      )
+    );
+
+  const outcomes = Object.values(checks);
+
+  const verdict: DeploymentVerdict = leavesResultOpen
+    ? "unclear"
+    : outcomes.includes("failed")
+      ? "ruled_out"
+      : outcomes.includes("unknown")
+        ? "unclear"
+        : "fits";
+
+  const activeMapping = activeMappings[0];
+
+  return {
+    checks,
+
+    firstEventId: Math.min(
+      ...statuses.map((status) => status.id)
+    ),
+
+    candidate: {
+      deploymentId: described.deploymentId || null,
+      repositoryFullName: described.repositoryFullName,
+      environment: described.deploymentEnvironment || null,
+      commitSha: described.commitSha,
+      createdAt,
+      state: described.deploymentState || null,
+      reportedAt: latest?.occurredAt ?? null,
+      verdict,
+      checks: (
+        Object.keys(checks) as DeploymentCheckName[]
+      ).map((check) => ({
+        check,
+        outcome: checks[check]
+      }))
+    },
+
+    deployment:
+      verdict === "fits" && activeMapping && latest
+        ? {
+            mappingId: activeMapping.id,
+            deploymentId: latest.deploymentId!,
+            deploymentStatusId: latest.sourceEventId!,
+            repositoryId: latest.repositoryId,
+            repositoryFullName: latest.repositoryFullName,
+            deploymentCreatedAt: latest.deploymentCreatedAt!,
+            environment: latest.deploymentEnvironment!,
+            commitSha: latest.commitSha,
+
+            // This is the status timestamp, not the deployment creation time.
+            successfulStatusAt: latest.occurredAt!
+          }
+        : null
+  };
+}
+
+const VERDICT_ORDER: Record<DeploymentVerdict, number> = {
+  fits: 0,
+  unclear: 1,
+  ruled_out: 2
+};
+
+function describeCandidates(
+  evaluated: EvaluatedDeployment[],
+  incidentTime: number
+): DeploymentCandidate[] {
+  const distance = ({ candidate }: EvaluatedDeployment) =>
+    candidate.reportedAt === null
+      ? Number.MAX_SAFE_INTEGER
+      : Math.abs(
+          candidate.reportedAt.getTime() - incidentTime
+        );
+
+  return [...evaluated]
+    .sort(
+      (left, right) =>
+        VERDICT_ORDER[left.candidate.verdict] -
+          VERDICT_ORDER[right.candidate.verdict] ||
+        distance(left) - distance(right) ||
+        left.firstEventId - right.firstEventId
+    )
+    .map(({ candidate }) => candidate);
+}
+
 // -----------------------------------------------------------------------------
 // Deterministic correlation engine
 // -----------------------------------------------------------------------------
+
+interface CorrelationInput {
+  incident: IncidentForCorrelation;
+  mappings: DeploymentSourceForCorrelation[];
+  deploymentStatuses: DeploymentStatusForCorrelation[];
+  windowMs?: number;
+}
+
+/** Returns only the result of evaluateDeployments. */
+export function correlateIncident(
+  input: CorrelationInput
+): IncidentCorrelationResult {
+  return evaluateDeployments(input).correlation;
+}
 
 /**
  * Determines whether a confirmed health incident can be temporally
@@ -208,19 +603,21 @@ function uniqueSortedDeploymentIds(
  * deliberately excluded from verified evidence.
  *
  * This establishes temporal association, not causation.
+ *
+ * Every deployment considered is returned with the outcome of each rule.
+ * nearbyStatuses are events the rules already exclude, such as earlier
+ * deployments. They are explained too, but never change the result.
  */
-export function correlateIncident(
-  input: {
-    incident: IncidentForCorrelation;
-    mappings: DeploymentSourceForCorrelation[];
-    deploymentStatuses: DeploymentStatusForCorrelation[];
-    windowMs?: number;
+export function evaluateDeployments(
+  input: CorrelationInput & {
+    nearbyStatuses?: DeploymentStatusForCorrelation[];
   }
-): IncidentCorrelationResult {
+): DeploymentEvaluation {
   const {
     incident,
     mappings,
     deploymentStatuses,
+    nearbyStatuses = [],
     windowMs = DEFAULT_CORRELATION_WINDOW_MS
   } = input;
 
@@ -266,8 +663,11 @@ export function correlateIncident(
 
   if (endpointMappings.length === 0) {
     return {
-      outcome: "unmatched",
-      reason: "no_deployment_mapping"
+      correlation: {
+        outcome: "unmatched",
+        reason: "no_deployment_mapping"
+      },
+      candidates: []
     };
   }
 
@@ -311,8 +711,11 @@ export function correlateIncident(
 
   if (verifiedMappings.length === 0) {
     return {
-      outcome: "unmatched",
-      reason: "no_verified_deployment_mapping"
+      correlation: {
+        outcome: "unmatched",
+        reason: "no_verified_deployment_mapping"
+      },
+      candidates: []
     };
   }
 
@@ -335,74 +738,118 @@ export function correlateIncident(
     )
   );
 
+  const incidentTime = incident.startedAt.getTime();
+  const windowStart = incidentTime - windowMs;
+
   // ---------------------------------------------------------------------------
-  // 3. Identify relevant, installation-verified deployment-status evidence
+  // 3. Identify installation-verified deployment-status evidence
   // ---------------------------------------------------------------------------
 
-  const relevantStatuses = deploymentStatuses.filter(
-    (status) => {
-      // Legacy events without verified provenance are never evidence.
-      if (
-        status.installationRecordId === null ||
-        !verifiedInstallationIds.has(
-          status.installationRecordId
-        )
-      ) {
-        return false;
-      }
+  // Legacy events without verified provenance are never evidence, and neither
+  // are events from other repositories. They are not listed as candidates,
+  // because nothing shows that they belong to this workspace.
+  const isVerified = (
+    status: DeploymentStatusForCorrelation
+  ) =>
+    status.installationRecordId !== null &&
+    verifiedInstallationIds.has(
+      status.installationRecordId
+    ) &&
+    repositoryIds.has(status.repositoryId);
 
-      if (!repositoryIds.has(status.repositoryId)) {
-        return false;
-      }
+  // A missing environment is potentially relevant because it
+  // cannot safely be mapped to a particular endpoint environment.
+  const isRelevant = (
+    status: DeploymentStatusForCorrelation
+  ) =>
+    status.deploymentEnvironment === null ||
+    mappingKeys.has(
+      `${status.repositoryId}:${status.deploymentEnvironment}`
+    );
 
-      // A missing environment is potentially relevant because it
-      // cannot safely be mapped to a particular endpoint environment.
-      if (status.deploymentEnvironment === null) {
-        return true;
-      }
+  const verifiedStatuses =
+    deploymentStatuses.filter(isVerified);
 
-      return mappingKeys.has(
-        `${status.repositoryId}:${status.deploymentEnvironment}`
-      );
-    }
+  const relevantStatuses =
+    verifiedStatuses.filter(isRelevant);
+
+  // Events that could decide the result must be passed as such. One that
+  // arrives here anyway is left out rather than explained incorrectly.
+  const excludedStatuses = nearbyStatuses.filter(
+    (status) =>
+      isVerified(status) &&
+      status.occurredAt !== null &&
+      isValidDate(status.occurredAt) &&
+      (
+        !isRelevant(status) ||
+        status.occurredAt.getTime() < windowStart ||
+        status.occurredAt.getTime() > incidentTime
+      )
   );
 
   // ---------------------------------------------------------------------------
-  // 4. Validate deployment-status identities and timestamps
+  // 4. Check every deployment
+  //
+  // Delayed webhook delivery is supported because the checks compare source
+  // occurrence timestamps, not receivedAt.
   // ---------------------------------------------------------------------------
 
-  /**
-   * Never substitute webhook receipt time for source occurrence time.
-   *
-   * Missing deployment creation timestamps are also insufficient,
-   * because mapping history must be evaluated at deployment creation.
-   *
-   * Installation provenance has already been checked above.
-   */
+  const relevantGroups = groupStatuses(relevantStatuses);
+
+  const evaluated = [...relevantGroups.values()].map(
+    (statuses) =>
+      evaluateDeployment(statuses, {
+        verifiedMappings,
+        windowStart,
+        incidentTime,
+        decides: true
+      })
+  );
+
+  // A deployment already evaluated above is not listed a second time.
+  const excluded = [
+    ...groupStatuses([
+      ...verifiedStatuses.filter(
+        (status) => !isRelevant(status)
+      ),
+      ...excludedStatuses
+    ])
+  ]
+    .filter(([key]) => !relevantGroups.has(key))
+    .map(([, statuses]) =>
+      evaluateDeployment(statuses, {
+        verifiedMappings,
+        windowStart,
+        incidentTime,
+        decides: false
+      })
+    );
+
+  return {
+    correlation: decide(
+      evaluated,
+      relevantStatuses,
+      windowMs
+    ),
+    candidates: describeCandidates(
+      [...evaluated, ...excluded],
+      incidentTime
+    )
+  };
+}
+
+/** Derives the result from the checks. It looks at nothing else. */
+function decide(
+  evaluated: EvaluatedDeployment[],
+  relevantStatuses: DeploymentStatusForCorrelation[],
+  windowMs: number
+): IncidentCorrelationResult {
+  // ---------------------------------------------------------------------------
+  // 1. Incomplete evidence
+  // ---------------------------------------------------------------------------
+
   const incompleteEvidence = relevantStatuses.filter(
-    (status) =>
-      !Number.isSafeInteger(status.id) ||
-      status.id <= 0 ||
-      status.deploymentId === null ||
-      status.deploymentId.length === 0 ||
-      status.sourceEventId === null ||
-      status.sourceEventId.length === 0 ||
-      status.deploymentEnvironment === null ||
-      status.deploymentEnvironment.length === 0 ||
-      status.deploymentState === null ||
-      status.deploymentState.length === 0 ||
-      status.occurredAt === null ||
-      !isValidDate(status.occurredAt) ||
-      status.deploymentCreatedAt === null ||
-      !isValidDate(status.deploymentCreatedAt) ||
-      (
-        status.occurredAt !== null &&
-        status.deploymentCreatedAt !== null &&
-        isValidDate(status.occurredAt) &&
-        isValidDate(status.deploymentCreatedAt) &&
-        status.deploymentCreatedAt.getTime() >
-          status.occurredAt.getTime()
-      )
+    (status) => !isCompletelyRecorded(status)
   );
 
   if (incompleteEvidence.length > 0) {
@@ -416,301 +863,88 @@ export function correlateIncident(
   }
 
   // ---------------------------------------------------------------------------
-  // 5. Apply the correlation time window
+  // 2. Ambiguous evidence
   // ---------------------------------------------------------------------------
 
-  const incidentTime = incident.startedAt.getTime();
-
-  const windowStart = incidentTime - windowMs;
-
-  // Include only status events inside the configured window
-  // that occurred at or before the incident started.
-  //
-  // Delayed webhook delivery is supported because this compares
-  // source occurrence timestamps, not receivedAt.
-  const statusesInWindow = relevantStatuses.filter(
-    (status) => {
-      const timestamp = status.occurredAt!.getTime();
-
-      return (
-        timestamp >= windowStart &&
-        timestamp <= incidentTime
-      );
-    }
+  const inWindow = evaluated.filter(
+    ({ checks }) => checks.in_window === "passed"
+  );
+  const consistent = inWindow.filter(
+    ({ checks }) => checks.records_agree === "passed"
+  );
+  const successful = consistent.filter(
+    ({ checks }) => checks.succeeded === "passed"
   );
 
-  // ---------------------------------------------------------------------------
-  // 6. Group status history by repository, installation and deployment
-  // ---------------------------------------------------------------------------
-
-  const groups = new Map<string, StatusGroup>();
-
-  for (const status of statusesInWindow) {
-    const installationRecordId =
-      status.installationRecordId;
-
-    // Installation provenance was checked in step 3.
-    if (installationRecordId === null) {
-      continue;
-    }
-
-    const deploymentId = status.deploymentId!;
-
-    const key = statusGroupKey(
-      status.repositoryId,
-      installationRecordId,
-      deploymentId
-    );
-
-    let group = groups.get(key);
-
-    if (!group) {
-      group = {
-        repositoryId: status.repositoryId,
-        installationRecordId,
-        deploymentId,
-        statuses: []
-      };
-
-      groups.set(key, group);
-    }
-
-    group.statuses.push(status);
-  }
-
-  // ---------------------------------------------------------------------------
-  // 7. Determine latest status and deployment metadata
-  // ---------------------------------------------------------------------------
-
-  const candidates: CorrelatedDeployment[] = [];
-
-  const conflictingStatusIds = new Set<string>();
-
-  const conflictingMetadataIds = new Set<string>();
-
-  const overlappingMappingIds = new Set<string>();
-
-  let successfulStatusWithoutActiveMapping = false;
-
-  for (const group of groups.values()) {
-    const orderedStatuses = [...group.statuses].sort(
-      compareStatuses
-    );
-
-    const latestStatus = orderedStatuses[
-      orderedStatuses.length - 1
-    ];
-
-    if (
-      !latestStatus ||
-      !latestStatus.occurredAt ||
-      !latestStatus.deploymentCreatedAt
-    ) {
-      continue;
-    }
-
-    // -------------------------------------------------------------------------
-    // 7A. Check that deployment metadata is consistent
-    // -------------------------------------------------------------------------
-
-    const creationTimestamps = new Set(
-      orderedStatuses.map(
-        (status) =>
-          status.deploymentCreatedAt!.getTime()
+  const ambiguities = [
+    [
+      "conflicting_deployment_metadata",
+      inWindow.filter(
+        ({ checks }) => checks.records_agree === "unknown"
       )
-    );
-
-    const environments = new Set(
-      orderedStatuses.map(
-        (status) => status.deploymentEnvironment
+    ],
+    [
+      "conflicting_status_order",
+      consistent.filter(
+        ({ checks }) => checks.succeeded === "unknown"
       )
-    );
-
-    if (
-      creationTimestamps.size !== 1 ||
-      environments.size !== 1
-    ) {
-      conflictingMetadataIds.add(group.deploymentId);
-      continue;
-    }
-
-    // -------------------------------------------------------------------------
-    // 7B. Check the latest status timestamp
-    // -------------------------------------------------------------------------
-
-    const latestTimestamp =
-      latestStatus.occurredAt.getTime();
-
-    const latestTimestampStatuses = orderedStatuses.filter(
-      (status) =>
-        status.occurredAt!.getTime() === latestTimestamp
-    );
-
-    const latestStates = new Set(
-      latestTimestampStatuses.map(
-        (status) => status.deploymentState
+    ],
+    [
+      "overlapping_mapping_history",
+      successful.filter(
+        ({ checks }) =>
+          checks.github_access === "passed" &&
+          checks.linked === "unknown"
       )
-    );
+    ]
+  ] as const;
 
-    if (latestStates.size > 1) {
-      conflictingStatusIds.add(group.deploymentId);
-      continue;
-    }
-
-    // A deployment whose latest status is not success
-    // must not be considered a successful candidate.
-    if (latestStatus.deploymentState !== "success") {
-      continue;
-    }
-
-    // -------------------------------------------------------------------------
-    // 7C. Evaluate historical mapping at DEPLOYMENT CREATION time
-    // -------------------------------------------------------------------------
-
-    successfulStatusWithoutActiveMapping = true;
-
-    const deploymentCreatedAt =
-      latestStatus.deploymentCreatedAt;
-
-    const activeMappings = verifiedMappings.filter(
-      (mapping) =>
-        mapping.installationRecordId ===
-          group.installationRecordId &&
-        mapping.repositoryId === group.repositoryId &&
-        mapping.environment ===
-          latestStatus.deploymentEnvironment &&
-        isMappingActiveAt(
-          mapping,
-          deploymentCreatedAt
+  for (const [reason, conflicting] of ambiguities) {
+    if (conflicting.length > 0) {
+      return {
+        outcome: "ambiguous",
+        reason,
+        deploymentIds: uniqueSortedDeploymentIds(
+          conflicting.map(
+            ({ candidate }) => candidate.deploymentId!
+          )
         )
+      };
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // 3. Final correlation result
+  // ---------------------------------------------------------------------------
+
+  const fitting = evaluated
+    .flatMap(({ deployment }) => deployment ?? [])
+    .sort(
+      (left, right) =>
+        left.successfulStatusAt.getTime() -
+          right.successfulStatusAt.getTime() ||
+        left.deploymentId.localeCompare(right.deploymentId)
     );
 
-    if (activeMappings.length === 0) {
-      continue;
-    }
+  const [deployment] = fitting;
 
-    if (activeMappings.length > 1) {
-      overlappingMappingIds.add(group.deploymentId);
-      continue;
-    }
-
-    const activeMapping = activeMappings[0];
-
-    if (!activeMapping) {
-      continue;
-    }
-
-    // The selected latest status must retain its own immutable source identity.
-    if (!latestStatus.sourceEventId) {
-      continue;
-    }
-
-    // -------------------------------------------------------------------------
-    // 7D. Add the evidence-backed candidate
-    // -------------------------------------------------------------------------
-
-    candidates.push({
-      mappingId: activeMapping.id,
-
-      deploymentId: group.deploymentId,
-
-      deploymentStatusId:
-        latestStatus.sourceEventId,
-
-      repositoryId: latestStatus.repositoryId,
-
-      repositoryFullName:
-        latestStatus.repositoryFullName,
-
-      deploymentCreatedAt,
-
-      environment:
-        latestStatus.deploymentEnvironment!,
-
-      commitSha: latestStatus.commitSha,
-
-      // This is the status timestamp, not the deployment creation time.
-      successfulStatusAt: latestStatus.occurredAt
-    });
-  }
-
-  // ---------------------------------------------------------------------------
-  // 8. Handle ambiguous evidence
-  // ---------------------------------------------------------------------------
-
-  if (conflictingMetadataIds.size > 0) {
-    return {
-      outcome: "ambiguous",
-      reason: "conflicting_deployment_metadata",
-      deploymentIds: uniqueSortedDeploymentIds(
-        conflictingMetadataIds
-      )
-    };
-  }
-
-  if (conflictingStatusIds.size > 0) {
-    return {
-      outcome: "ambiguous",
-      reason: "conflicting_status_order",
-      deploymentIds: uniqueSortedDeploymentIds(
-        conflictingStatusIds
-      )
-    };
-  }
-
-  if (overlappingMappingIds.size > 0) {
-    return {
-      outcome: "ambiguous",
-      reason: "overlapping_mapping_history",
-      deploymentIds: uniqueSortedDeploymentIds(
-        overlappingMappingIds
-      )
-    };
-  }
-
-  // ---------------------------------------------------------------------------
-  // 9. Determine the final correlation result
-  // ---------------------------------------------------------------------------
-
-  candidates.sort((left, right) => {
-    const timeDifference =
-      left.successfulStatusAt.getTime() -
-      right.successfulStatusAt.getTime();
-
-    if (timeDifference !== 0) {
-      return timeDifference;
-    }
-
-    return left.deploymentId.localeCompare(
-      right.deploymentId
-    );
-  });
-
-  if (candidates.length === 0) {
+  if (!deployment) {
     return {
       outcome: "unmatched",
-      reason: successfulStatusWithoutActiveMapping
-        ? "no_active_mapping_at_deployment_time"
-        : "no_successful_deployment_in_window"
+      reason:
+        successful.length > 0
+          ? "no_active_mapping_at_deployment_time"
+          : "no_successful_deployment_in_window"
     };
   }
 
-  if (candidates.length > 1) {
+  if (fitting.length > 1) {
     return {
       outcome: "ambiguous",
       reason: "multiple_successful_deployments",
-      deploymentIds: candidates.map(
-        (candidate) => candidate.deploymentId
+      deploymentIds: fitting.map(
+        ({ deploymentId }) => deploymentId
       )
-    };
-  }
-
-  const candidate = candidates[0];
-
-  if (!candidate) {
-    return {
-      outcome: "unmatched",
-      reason: "no_successful_deployment_in_window"
     };
   }
 
@@ -720,6 +954,6 @@ export function correlateIncident(
     outcome: "associated",
     ruleVersion: "deployment-window-v1",
     correlationWindowMs: windowMs,
-    deployment: candidate
+    deployment
   };
 }
