@@ -39,7 +39,7 @@ it("shows the whole story to signed-out visitors without WebGL", async () => {
     screen.getAllByRole("heading").map((node) => node.textContent)
   ).toEqual(
     expect.arrayContaining([
-      "The first failed check.",
+      "Checkout stopped answering.",
       "It began with a commit.",
       "It came first. That isn’t proof."
     ])
@@ -111,17 +111,23 @@ it("lets visitors break a made-up service without WebGL", async () => {
   const user = userEvent.setup();
   open(signedOut);
 
-  const watch = await screen.findByRole("region", {
-    name: "Friday, 16:49. Ship it."
+  const road = await screen.findByRole("region", {
+    name: "How a receipt is read"
   });
-  await user.click(
-    within(watch).getByRole("button", { name: "Deploy on a Friday" })
-  );
-  expect(within(watch).getByRole("status")).toHaveTextContent(
-    "That’s an incident."
-  );
-  await user.click(within(watch).getByRole("button", { name: "Roll it back" }));
-  expect(within(watch).getByRole("status")).toHaveTextContent(
-    "Incident closed."
-  );
+  const status = within(road).getByRole("status");
+  expect(status).toHaveTextContent("That’s an incident.");
+
+  for (let round = 0; round < 2; round += 1) {
+    await user.click(
+      within(road).getByRole("button", { name: "Roll it back" })
+    );
+    await within(road).findByRole("button", { name: "Deploy on a Friday" });
+    expect(status).toHaveTextContent("Incident closed.");
+
+    await user.click(
+      within(road).getByRole("button", { name: "Deploy on a Friday" })
+    );
+    await within(road).findByRole("button", { name: "Roll it back" });
+    expect(status).toHaveTextContent("That’s an incident.");
+  }
 });

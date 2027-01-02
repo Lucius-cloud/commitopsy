@@ -30,14 +30,8 @@ import {
 } from "../src/pages/landscape-model";
 import { COLUMNS } from "../src/field/terrain";
 import { barcode, COLUMNS as TILL_COLUMNS, toText } from "../src/paper/lines";
-import {
-  bill,
-  CAUSE_LINE,
-  COMMIT_LINE,
-  DEPLOYMENT_LINE,
-  FAILURE_LINE,
-  RUN_LINE
-} from "../src/pages/landing/bill";
+import { BILL } from "../src/pages/landing/bill";
+import { NEXT, press, type Phase } from "../src/town/outage";
 import { at, check, endpoint, incident, installation } from "./fixtures";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -169,32 +163,38 @@ describe("landscapes", () => {
   });
 });
 
-describe("receipts", () => {
-  it("fits every sample receipt on the paper", () => {
-    for (let number = 0; number < 5; number += 1) {
-      for (const line of bill(number)) {
-        if (line.kind === "center") {
-          expect(line.text.length).toBeLessThanOrEqual(TILL_COLUMNS);
-        } else if (line.kind === "item") {
-          expect(line.left.length + (line.right?.length ?? 0)).toBeLessThan(
-            TILL_COLUMNS
-          );
-        }
-      }
+describe("the made-up service", () => {
+  /** Everything that follows from a press of the button. */
+  const after = (phase: Phase) => {
+    const seen = [press(phase)];
+    for (let next = NEXT[seen[0]!]; next; next = NEXT[next[0]]) {
+      seen.push(next[0]);
     }
+    return seen;
+  };
+
+  it("needs two failed checks to open and two good ones to close", () => {
+    expect(after("closed")).toEqual(["deployed", "failing", "open"]);
+    expect(after("open")).toEqual(["rolled-back", "recovering", "closed"]);
   });
 
-  it("points at the same lines on every sample receipt", () => {
-    const lines = [
-      FAILURE_LINE,
-      DEPLOYMENT_LINE,
-      RUN_LINE,
-      COMMIT_LINE,
-      CAUSE_LINE
-    ];
-    for (const line of lines) {
-      expect(line).toBeGreaterThan(0);
-      expect(bill(3)[line]).toEqual(bill(0)[line]);
+  it("ignores the button while something is on its way", () => {
+    for (const phase of Object.keys(NEXT) as Phase[]) {
+      expect(press(phase)).toBe(phase);
+    }
+  });
+});
+
+describe("receipts", () => {
+  it("fits the sample receipt on the paper", () => {
+    for (const line of BILL) {
+      if (line.kind === "center") {
+        expect(line.text.length).toBeLessThanOrEqual(TILL_COLUMNS);
+      } else if (line.kind === "item") {
+        expect(line.left.length + (line.right?.length ?? 0)).toBeLessThan(
+          TILL_COLUMNS
+        );
+      }
     }
   });
 

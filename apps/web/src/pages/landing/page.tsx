@@ -9,51 +9,49 @@ import { Moving } from "../../ui/motion";
 import { Teeth } from "../../ui/teeth";
 import { Example } from "./example";
 import { Excuses } from "./excuses";
-import { Hero } from "./hero";
+import { Journey } from "./journey";
 import { Lineup } from "./lineup";
 import { StampingWall } from "./stamping";
-import { Sunset } from "./sunset";
-import { Watch } from "./watch";
 
 export function LandingPage() {
   return (
     <Moving>
       <div data-theme="light" className="bg-surface text-ink">
         <title>Commitopsy – We keep the receipts</title>
-        <header className="bottle sticky top-0 z-20">
-          <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 md:px-8">
-            <Logo />
-            <SignIn label="Sign in" />
-          </div>
+        {/* It floats, so that the town begins at the top of the screen. */}
+        <header className="bottle sticky top-3 z-20 mx-auto mt-3 -mb-[4.25rem] flex h-14 w-[calc(100%-1.5rem)] max-w-7xl items-center justify-between rounded-xl border border-line pr-1.5 pl-4 shadow-float md:pl-5">
+          <Logo />
+          <SignIn label="Sign in" />
         </header>
         <main>
-          <div className="bottle">
-            <Hero>
-              <Excuses />
-              <h1 className="poster text-poster">
-                <span className="block">Production broke.</span>{" "}
-                <span className="block">
-                  <span className="whitespace-nowrap">We kept the</span>{" "}
-                  receipts.
-                </span>
-              </h1>
-              <p className="mt-6 max-w-md text-lg text-pretty text-ink-soft">
-                Every commit, workflow run and deployment from the fifteen
-                minutes before your service failed, itemised.
-              </p>
-              <div className="mt-7 flex flex-wrap items-center gap-x-6 gap-y-3">
-                <SignIn label="Sign in with GitHub" primary />
-                <a
-                  href="#watch"
-                  className="hidden rounded py-2 font-medium underline decoration-line-strong sm:block underline-offset-4 hover:decoration-ink"
-                >
-                  Break something first
-                </a>
-              </div>
-            </Hero>
-          </div>
-          <Watch />
-          <Sunset />
+          <Journey>
+            {(next) => (
+              <>
+                <Excuses />
+                <h1 className="poster text-poster">
+                  <span className="block">Production broke.</span>{" "}
+                  <span className="block">
+                    <span className="whitespace-nowrap">We kept the</span>{" "}
+                    receipts.
+                  </span>
+                </h1>
+                <p className="mt-6 max-w-md text-lg text-pretty">
+                  Every commit, workflow run and deployment from the fifteen
+                  minutes before your service failed, itemised.
+                </p>
+                <div className="mt-7 flex flex-wrap items-center gap-x-6 gap-y-3">
+                  <SignIn label="Sign in with GitHub" primary />
+                  <button
+                    type="button"
+                    onClick={next}
+                    className="hidden min-h-11 rounded font-medium underline decoration-line-strong underline-offset-4 hover:decoration-ink sm:block"
+                  >
+                    Follow the receipt
+                  </button>
+                </div>
+              </>
+            )}
+          </Journey>
           <Lineup />
           <Example />
           <Setup />

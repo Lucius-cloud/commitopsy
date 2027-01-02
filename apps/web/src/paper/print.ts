@@ -16,7 +16,7 @@ const TOOTH = 14;
 const TAIL = 330;
 
 /** Prints a receipt on a canvas, for paper that bends. */
-export async function printReceipt(lines: ReceiptLine[]) {
+export async function printReceipt(lines: ReceiptLine[], tail = TAIL) {
   await document.fonts.load('40px "Departure Mono"');
 
   const canvas = document.createElement("canvas");
@@ -46,7 +46,7 @@ export async function printReceipt(lines: ReceiptLine[]) {
 
   canvas.width = WIDTH;
   canvas.height = Math.ceil(
-    MARGIN + lines.reduce((sum, line) => sum + tall(line), 0) + TAIL
+    MARGIN + lines.reduce((sum, line) => sum + tall(line), 0) + tail
   );
   context.fillStyle = PAPER;
   context.fillRect(0, 0, WIDTH, canvas.height);

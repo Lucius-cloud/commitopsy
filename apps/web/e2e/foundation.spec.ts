@@ -443,27 +443,76 @@ test("an unreachable API can be retried", async ({ page }) => {
   await expect(page.getByText("Connected to northwind")).toBeVisible();
 });
 
-test("the receipt is read while scrolling and stays readable", async ({
+/** The town on the front page, once it is built or given up. */
+const settled = (page: Page) =>
+  expect(async () => {
+    const canvas = page.locator("main canvas").first();
+    const built = await canvas.evaluate((element) => {
+      const { opacity } = getComputedStyle(element);
+      return opacity === "1";
+    });
+    expect(built || (await drawsInSoftware(page))).toBe(true);
+  }).toPass({ timeout: 25_000 });
+
+const road = (page: Page) =>
+  page.getByRole("region", { name: "How a receipt is read" });
+
+const scrollToStop = (page: Page, stop: number) =>
+  road(page).evaluate((element, at) => {
+    const { top, height } = element.getBoundingClientRect();
+    window.scrollTo({
+      top: window.scrollY + top + ((height - window.innerHeight) * at) / 7,
+      behavior: "instant"
+    });
+  }, stop);
+
+/** Cards that aren't there yet are still inside the printer. */
+const printed = (page: Page, name: string) =>
+  page
+    .getByRole("heading", { name })
+    .locator("xpath=ancestor::*[contains(@class, 'will-change')]");
+
+test("the road is travelled by scrolling, forward, back and fast", async ({
   page
 }) => {
+  test.slow();
   const errors: string[] = [];
   page.on("pageerror", ({ message }) => errors.push(message));
   await stub(page, signedOut);
   await page.goto("/");
-  await expect(page.locator("main canvas").first()).toHaveCSS("opacity", "1", {
-    timeout: 20_000
-  });
+  await settled(page);
 
   const title = page.getByRole("heading", { level: 1 });
-  const ending = page.getByRole("heading", {
-    name: "It came first. That isn’t proof."
-  });
-  await expect(ending.locator("..")).toHaveCSS("opacity", "0");
-  await page.evaluate(() =>
-    window.scrollTo({ top: window.innerHeight * 5.1, behavior: "instant" })
-  );
-  await expect(ending.locator("..")).toHaveCSS("opacity", "1");
-  await expect(ending).toBeInViewport();
+  const stories = [
+    "Every outage leaves a trail.",
+    "Checkout stopped answering.",
+    "A deployment had just arrived.",
+    "This workflow run made it.",
+    "It began with a commit.",
+    "It came first. That isn’t proof.",
+    "Your turn."
+  ];
+  for (const stop of [1, 2, 3, 4, 5, 6, 7, 2, 6]) {
+    await scrollToStop(page, stop);
+    await expect
+      .poll(() =>
+        road(page)
+          .locator("h2")
+          .evaluateAll(
+            (headings) =>
+              headings
+                .filter((heading) => {
+                  const card = heading.closest("[class*=will-change]")!;
+                  return getComputedStyle(card).translate === "none";
+                })
+                .map(({ textContent }) => textContent)
+          )
+      )
+      .toEqual([stories[stop - 1]]);
+  }
+  await expect(
+    printed(page, "It came first. That isn’t proof.")
+  ).toContainText("Cause: not established");
   await expect(title.locator("..")).toHaveCSS("opacity", "0");
 
   // Reaching a hidden button by keyboard brings it back into view.
@@ -477,36 +526,89 @@ test("the receipt is read while scrolling and stays readable", async ({
   expect(errors).toEqual([]);
 });
 
-test("a receipt is torn off, printed again, and then rests", async ({
+test("the strip of times leads anywhere by mouse and keyboard", async ({
   page
 }) => {
-  test.skip(await drawsInSoftware(page), "There is no graphics card");
-  const errors: string[] = [];
-  page.on("pageerror", ({ message }) => errors.push(message));
+  test.slow();
+  await stub(page, signedOut);
+  await page.goto("/");
+  await settled(page);
+
+  await page.getByRole("button", { name: "Follow the receipt" }).click();
+  await expect(printed(page, "Every outage leaves a trail.")).toHaveCSS(
+    "translate",
+    "none"
+  );
+
+  const strip = page.getByRole("navigation", { name: "Along the receipt" });
+  const run = strip.getByRole("button", { name: "16:43, Deploy run started" });
+  await run.click();
+  await expect(run).toHaveAttribute("aria-current", "step");
+  await expect(printed(page, "This workflow run made it.")).toHaveCSS(
+    "translate",
+    "none"
+  );
+
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Enter");
+  await expect(
+    strip.getByRole("button", { name: "16:39, Commit 4f2c9d1" })
+  ).toHaveAttribute("aria-current", "step");
+  await expect(strip.locator("[aria-current]")).toHaveCount(1);
+});
+
+test("nothing is drawn on the road while nobody moves", async ({ page }) => {
+  test.slow();
   await countFrames(page);
   await stub(page, signedOut);
   await page.goto("/");
-  await expect(page.locator("main canvas").first()).toHaveCSS("opacity", "1", {
-    timeout: 20_000
-  });
-  await expectRest(page);
-  const before = await framesOf(page);
-
-  await page.getByRole("button", { name: "Tear it off" }).click();
-  await page.waitForTimeout(500);
-  expect(await framesOf(page)).toBeGreaterThan(before + 5);
-  await expectRest(page);
-  expect(errors).toEqual([]);
+  await settled(page);
+  for (const stop of [0, 3, 6]) {
+    await scrollToStop(page, stop);
+    await expectRest(page);
+  }
 });
 
-test("without 3D the receipt lies flat on the page", async ({ page }) => {
+test("without 3D there is a picture of every stop", async ({ page }) => {
   await page.addInitScript(() => {
     Reflect.deleteProperty(window, "WebGL2RenderingContext");
   });
   await stub(page, signedOut);
   await page.goto("/");
-  await expect(page.locator("main canvas:not([data-flat])")).toHaveCount(0);
-  await expect(page.getByText("No refunds on Friday deploys")).toBeVisible();
+  await expect(road(page).locator("canvas")).toHaveCount(0);
+
+  const picture = road(page).locator("img").last();
+  const seen = new Set<string | null>();
+  for (let stop = 0; stop <= 7; stop += 1) {
+    await scrollToStop(page, stop);
+    await expect(async () => {
+      const loaded = await picture.evaluate(
+        (image: HTMLImageElement) => image.complete && image.naturalWidth > 0
+      );
+      expect(loaded).toBe(true);
+      const source = await picture.getAttribute("src");
+      expect(seen.has(source)).toBe(false);
+      seen.add(source);
+    }).toPass({ timeout: 5_000 });
+  }
+  await page.getByRole("button", { name: "Roll it back" }).click();
+  await expect(picture).toHaveAttribute("src", /7-closed/);
+});
+
+test("the road survives losing the graphics card halfway", async ({ page }) => {
+  await stub(page, signedOut);
+  await page.goto("/");
+  await settled(page);
+  test.skip(await drawsInSoftware(page), "There is no graphics card");
+
+  await scrollToStop(page, 4);
+  await road(page)
+    .locator("canvas")
+    .evaluate((canvas: HTMLCanvasElement) =>
+      canvas.getContext("webgl2")!.getExtension("WEBGL_lose_context")!.loseContext()
+    );
+  await expect(road(page).locator("canvas")).toHaveCount(0);
+  await expect(road(page).locator("img").last()).toHaveAttribute("src", /\/4-/);
 });
 
 test("an incident's receipt can be copied as text", async ({
@@ -530,7 +632,7 @@ for (const [width, height] of [
   [375, 620],
   [390, 700]
 ] as const) {
-  test(`the first button is clear of the printer at ${width} by ${height}`, async ({
+  test(`the headline and the button fit at ${width} by ${height}`, async ({
     page
   }) => {
     await page.setViewportSize({ width, height });
@@ -543,12 +645,22 @@ for (const [width, height] of [
     await expect(button).toBeInViewport({ ratio: 1 });
     // Until the fonts arrive, the headline can take a line more.
     await page.evaluate(() => document.fonts.ready);
-
-    const canvas = page.locator("main canvas").first();
-    // Without a graphics card there may be no printer to be clear of.
-    if ((await canvas.count()) === 0) return;
+    // The printer stands below this, see the scene.
     const { y, height: tall } = (await button.boundingBox())!;
-    expect((await canvas.boundingBox())!.y).toBeGreaterThanOrEqual(y + tall);
+    expect(y + tall).toBeLessThanOrEqual(width < 360 ? 550 : 475);
+
+    // No card covers the strip of times.
+    for (const stop of [6, 7]) {
+      await scrollToStop(page, stop);
+      const card = printed(page, stop === 6 ? "It came first." : "Your turn.");
+      await expect(card).toHaveCSS("translate", "none");
+      const strip = (await page
+        .getByRole("navigation", { name: "Along the receipt" })
+        .boundingBox())!;
+      const { y: top, height: long } = (await card.boundingBox())!;
+      expect(top).toBeGreaterThanOrEqual(strip.y + strip.height);
+      expect(top + long).toBeLessThanOrEqual(height);
+    }
   });
 }
 
@@ -685,40 +797,6 @@ test("a sheet turns for the mouse, and is there at once for the keyboard", async
   );
   expect(turning).toBe(0);
   await expect(old).toHaveCount(0);
-});
-
-test("the front page goes from afternoon to night and back", async ({
-  page
-}) => {
-  test.slow();
-  const errors: string[] = [];
-  page.on("pageerror", ({ message }) => errors.push(message));
-  await stub(page, signedOut);
-  await page.goto("/");
-
-  const sunset = page.getByRole("region", { name: "Later that Friday" });
-  const sky = sunset.locator("> div");
-  const scrollTo = (share: number) =>
-    sunset.evaluate((element, at) => {
-      const { top } = element.getBoundingClientRect();
-      window.scrollTo({
-        top: top + window.scrollY - window.innerHeight * at,
-        behavior: "instant"
-      });
-    }, share);
-
-  // Nothing is drawn while the 3D objects on the way are loading.
-  const shows = (color: string) =>
-    expect(sky).toHaveCSS("background-color", color, { timeout: 20_000 });
-
-  await sunset.waitFor();
-  await scrollTo(0.95);
-  await shows("rgb(219, 224, 196)");
-  await scrollTo(-0.6);
-  await shows("rgb(29, 77, 60)");
-  await scrollTo(0.95);
-  await shows("rgb(219, 224, 196)");
-  expect(errors).toEqual([]);
 });
 
 test("the overview draws its health checks, then rests", async ({ page }) => {
@@ -859,28 +937,30 @@ for (const reducedMotion of ["no-preference", "reduce"] as const) {
     await stub(page, signedOut);
     await page.goto("/");
 
-    const watch = page.getByRole("region", { name: "Friday, 16:49. Ship it." });
-    await watch.scrollIntoViewIfNeeded();
-    await expect(watch.locator("canvas")).toHaveCSS("opacity", "1", {
-      timeout: 20_000
-    });
-    await watch.getByRole("button", { name: "Deploy on a Friday" }).focus();
-    await page.keyboard.press("Enter");
-    await expect(watch.getByRole("status")).toHaveText(
-      "Two in a row. That’s an incident.",
-      { timeout: 20_000 }
+    await settled(page);
+    await scrollToStop(page, 7);
+    const status = road(page).getByRole("status");
+    await expect(status).toHaveText(
+      "Two failed checks in a row. That’s an incident."
     );
+    const button = printed(page, "Your turn.").getByRole("button");
+    await button.focus();
+
+    // The button keeps its focus, so the same key does and undoes it. Presses
+    // in between change nothing.
+    for (const text of [
+      "Two good checks in a row. Incident closed.",
+      "Two failed checks in a row. That’s an incident."
+    ]) {
+      await page.keyboard.press("Enter");
+      if (reducedMotion === "no-preference") await page.keyboard.press("Enter");
+      await expect(status).toHaveText(text, { timeout: 20_000 });
+    }
+    // What is still inside the printer can't be read, and isn't there to be.
     const { violations } = await new AxeBuilder({ page })
-      .include("#watch")
+      .include('[aria-label="How a receipt is read"]')
       .analyze();
     expect(violations.map(({ id, nodes }) => [id, nodes[0]?.html])).toEqual([]);
-
-    // The button keeps its focus, so the same key undoes it.
-    await page.keyboard.press("Enter");
-    await expect(watch.getByRole("status")).toHaveText(
-      "Two in a row. Incident closed.",
-      { timeout: 20_000 }
-    );
     await expectRest(page);
     expect(errors).toEqual([]);
   });
@@ -903,7 +983,13 @@ test("the stamp leaves its ink on the wall, then rests", async ({ page }) => {
 
   await stamp.click();
   await expect(page.getByText("Stamped “Not established”")).toBeAttached();
-  await expect(page.locator("main canvas.size-full")).toHaveCount(1);
+  // One mark of ink; the town is drawn on a canvas as well.
+  await expect(
+    page
+      .locator("main section")
+      .filter({ hasText: "The receipt disagrees" })
+      .locator("canvas.size-full")
+  ).toHaveCount(1);
 
   // A click on the wall does the same, a click on a link doesn't.
   const wall = await page

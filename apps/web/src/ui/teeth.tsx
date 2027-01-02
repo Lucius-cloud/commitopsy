@@ -4,6 +4,9 @@ import clsx from "clsx";
 export const Teeth = ({ className }: { className: string }) => (
   <div
     aria-hidden
-    className={clsx("torn pointer-events-none h-3 text-2xl", className)}
+    className={clsx(
+      "torn pointer-events-none -mt-px h-3.25 text-2xl",
+      className
+    )}
   />
 );

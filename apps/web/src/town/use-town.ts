@@ -1,17 +1,18 @@
 import { useEffect, useRef, useState } from "react";
 
-import type { StripOptions, StripScene } from "./strip";
+import type { ReceiptLine } from "../paper/lines";
+import type { TownScene } from "./scene";
 
 /**
- * Hangs a receipt in a canvas. The page says the same in words, so the canvas
- * is hidden from screen readers and can fail safely.
+ * Builds the town in a canvas. The page says the same in words and shows a
+ * still of it until then, so the canvas is hidden from screen readers and can
+ * fail safely.
  */
-export function useStrip(options: StripOptions) {
+export function useTown(lines: ReceiptLine[]) {
   const canvas = useRef<HTMLCanvasElement>(null);
-  const [scene, setScene] = useState<StripScene | null>(null);
+  const [scene, setScene] = useState<TownScene | null>(null);
   const [ready, setReady] = useState(false);
   const [failed, setFailed] = useState(!window.WebGL2RenderingContext);
-  const [settings] = useState(options);
 
   useEffect(() => {
     const surface = canvas.current;
@@ -19,22 +20,26 @@ export function useStrip(options: StripOptions) {
 
     const listeners = new AbortController();
     const { signal } = listeners;
-    let created: StripScene | undefined;
+    let created: TownScene | undefined;
     let visible = false;
 
     const start = async () => {
-      const { createStrip } = await import("./strip");
+      // The headline comes first.
+      await document.fonts.ready;
+      await new Promise((painted) =>
+        requestAnimationFrame(() => setTimeout(painted))
+      );
+      const { createTown } = await import("./scene");
       if (signal.aborted) return;
-      const made = await createStrip(surface, settings, {
+      const made = await createTown(surface, lines, {
         still: window.matchMedia("(prefers-reduced-motion: reduce)").matches,
         onReady: () => setReady(true)
       });
-      // The page may have gone while the paper was being printed.
+      // The page may have gone while the town was being built.
       if (signal.aborted) {
         made.dispose();
         return;
       }
-
       created = made;
       created.setVisible(visible);
       setScene(created);
@@ -45,14 +50,11 @@ export function useStrip(options: StripOptions) {
       if (window.matchMedia("(hover: hover) and (pointer: fine)").matches) {
         window.addEventListener(
           "pointermove",
-          ({ clientX, clientY }) => {
-            const { left, top, width, height } =
-              surface.getBoundingClientRect();
-            const x = ((clientX - left) / width) * 2 - 1;
-            const y = 1 - ((clientY - top) / height) * 2;
-            const over = Math.abs(x) <= 1 && Math.abs(y) <= 1;
-            created?.setPointer(over ? { x, y } : null);
-          },
+          ({ clientX, clientY }) =>
+            created?.setPointer({
+              x: (clientX / window.innerWidth) * 2 - 1,
+              y: 1 - (clientY / window.innerHeight) * 2
+            }),
           { passive: true, signal }
         );
         document.documentElement.addEventListener(
@@ -63,7 +65,7 @@ export function useStrip(options: StripOptions) {
       }
     };
 
-    // Small screens hide some of these, and then never download the scene.
+    // Where there is no room for it, it is never downloaded.
     let started = false;
     const visibility = new IntersectionObserver(([entry]) => {
       visible = entry?.isIntersecting ?? false;
@@ -82,7 +84,7 @@ export function useStrip(options: StripOptions) {
       setScene(null);
       setReady(false);
     };
-  }, [settings]);
+  }, [lines]);
 
   return { canvas, scene, ready, failed };
 }
