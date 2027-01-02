@@ -129,7 +129,7 @@ export function Guide({
 
   const pages = (close: ReactNode, heading: ReactNode) => (
     <>
-      <div className="fold wall relative px-5 pt-5 pb-7">
+      <div className="fold bottle relative px-5 pt-5 pb-7">
         {heading}
         {close}
       </div>

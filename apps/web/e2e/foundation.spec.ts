@@ -210,7 +210,7 @@ const screens: Array<[string, string, Replies, string]> = [
         }
       ]
     }),
-    "Health and changes are both being recorded"
+    "No open incidents"
   ],
   ["worst-case data", "/", worstCase, "8 open incidents"],
   [
@@ -575,17 +575,40 @@ const expectRest = async (page: Page) => {
   }).toPass({ timeout: 25_000 });
 };
 
-test("every area has its colour, and the overview turns dark when something fails", async ({
+const BEIGE = "rgb(232, 221, 195)";
+const GREEN = "rgb(18, 55, 42)";
+
+test("every area has the same colours, whatever its endpoints are doing", async ({
   page
 }) => {
   await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
-  const color = (area: string) =>
-    page.locator(`[data-sheet][data-area="${area}"] > div`).first();
-  const tab = page.getByRole("link", { name: "Overview", exact: true });
-
   const [, , failing] = screens.find(([name]) => name === "failing workspace")!;
-  let api = failing;
-  await stub(page, {});
+  await stub(page, failing);
+  await page.goto(`/w/${WORKSPACE_ID}`);
+
+  for (const name of ["Overview", "Incidents", "Endpoints", "GitHub"]) {
+    const link = page
+      .getByRole("navigation")
+      .getByRole("link", { name, exact: true });
+    await link.click();
+    await expect(link).toHaveAttribute("aria-current", "page");
+    await expect(page.locator("body")).toHaveCSS("background-color", BEIGE);
+    await expect(page.getByRole("banner")).toHaveCSS("background-color", GREEN);
+  }
+});
+
+test("a failing endpoint says so in words, and in red", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
+  const answers = (failed: boolean) =>
+    replies({
+      [`GET ${base}/endpoints`]: [
+        200,
+        { endpoints: [endpoint({}), endpoint({ id: 2, enabled: false })] }
+      ],
+      [`GET ${ENDPOINT}/health-history`]: [200, history([!failed, true])],
+      [`GET ${base}/endpoints/2/health-history`]: [200, history([true])]
+    });
+  let api = answers(true);
   await page.route("**/api/**", (route) => {
     const request = route.request();
     const [status, json] = api[
@@ -594,33 +617,108 @@ test("every area has its colour, and the overview turns dark when something fail
     return route.fulfill({ status, json });
   });
 
-  await page.goto(`/w/${WORKSPACE_ID}`);
-  await expect(color("trouble")).toHaveCSS("background-color", "rgb(29, 24, 89)");
-  await expect(tab).toHaveAttribute("data-area", "trouble");
+  await page.goto(`/w/${WORKSPACE_ID}/endpoints`);
+  const main = page.getByRole("main");
+  await expect(main.getByText("1 of 2 is failing")).toHaveCSS(
+    "color",
+    "rgb(179, 32, 15)"
+  );
+  await expect(main.getByText("Failing", { exact: true })).toHaveCSS(
+    "color",
+    "rgb(179, 32, 15)"
+  );
 
-  api = {
-    ...failing,
-    [`GET ${base}/incidents`]: [
-      200,
-      { incidents: [], page: { limit: 100, hasMore: false, nextCursor: null } }
-    ]
-  };
+  api = answers(false);
   await page.reload();
-  await expect(color("calm")).toHaveCSS("background-color", "rgb(255, 198, 26)");
-  await expect(tab).toHaveAttribute("data-area", "calm");
+  const healthy = main.getByText("Healthy", { exact: true });
+  await expect(healthy).toBeVisible();
+  // Green is the colour of the product, and never of health.
+  await expect(healthy).toHaveCSS("color", "rgb(27, 36, 31)");
+});
 
-  for (const [name, area, background] of [
-    ["Incidents", "incidents", "rgb(255, 171, 189)"],
-    ["Endpoints", "endpoints", "rgb(142, 226, 172)"],
-    ["GitHub", "github", "rgb(154, 214, 255)"]
-  ] as const) {
-    const link = page
-      .getByRole("navigation")
-      .getByRole("link", { name, exact: true });
-    await link.click();
-    await expect(color(area)).toHaveCSS("background-color", background);
-    await expect(link).toHaveAttribute("data-area", area);
-  }
+test("pointing at a link already fetches its page", async ({ page }) => {
+  await stub(page, replies());
+  await page.goto(`/w/${WORKSPACE_ID}/github`);
+  await page.getByRole("heading", { level: 1, name: "GitHub" }).waitFor();
+
+  const fetched = page.waitForRequest(
+    (request) => new URL(request.url()).pathname === `${base}/incidents`
+  );
+  await page.getByRole("link", { name: "Incidents", exact: true }).hover();
+  await fetched;
+  await expect(page).toHaveURL(/github$/);
+});
+
+test("a sheet turns for the mouse, and is there at once for the keyboard", async ({
+  page
+}) => {
+  await stub(
+    page,
+    replies({ [INVESTIGATION]: [200, { investigation: investigation() }] })
+  );
+  await page.goto(investigationPath);
+  const evidence = page.getByRole("region", { name: "Selected evidence" });
+  const old = evidence.locator("[inert]");
+  const checks = page.getByRole("button", { name: /^Health checks/ });
+  const deployment = page.getByRole("button", { name: /^Deployment to/ });
+
+  // However fast somebody goes through them, one sheet is left.
+  for (const row of [checks, deployment, checks, deployment]) await row.click();
+  await expect(old).toHaveCount(0);
+  await expect(checks).toHaveAttribute("aria-pressed", "false");
+
+  await checks.focus();
+  await page.keyboard.press("Enter");
+  await expect(
+    evidence.getByRole("heading", { name: "Health checks" })
+  ).toBeVisible();
+  // What is drawn on the old sheet may still move, but the sheet doesn't turn.
+  const turning = await page.evaluate(
+    () =>
+      document
+        .getAnimations()
+        .filter(
+          ({ effect }) =>
+            effect instanceof KeyframeEffect &&
+            effect.target?.matches("#evidence-details [inert]")
+        ).length
+  );
+  expect(turning).toBe(0);
+  await expect(old).toHaveCount(0);
+});
+
+test("the front page goes from afternoon to night and back", async ({
+  page
+}) => {
+  test.slow();
+  const errors: string[] = [];
+  page.on("pageerror", ({ message }) => errors.push(message));
+  await stub(page, signedOut);
+  await page.goto("/");
+
+  const sunset = page.getByRole("region", { name: "Later that Friday" });
+  const sky = sunset.locator("> div");
+  const scrollTo = (share: number) =>
+    sunset.evaluate((element, at) => {
+      const { top } = element.getBoundingClientRect();
+      window.scrollTo({
+        top: top + window.scrollY - window.innerHeight * at,
+        behavior: "instant"
+      });
+    }, share);
+
+  // Nothing is drawn while the 3D objects on the way are loading.
+  const shows = (color: string) =>
+    expect(sky).toHaveCSS("background-color", color, { timeout: 20_000 });
+
+  await sunset.waitFor();
+  await scrollTo(0.95);
+  await shows("rgb(219, 224, 196)");
+  await scrollTo(-0.6);
+  await shows("rgb(29, 77, 60)");
+  await scrollTo(0.95);
+  await shows("rgb(219, 224, 196)");
+  expect(errors).toEqual([]);
 });
 
 test("the overview draws its health checks, then rests", async ({ page }) => {
@@ -761,7 +859,7 @@ for (const reducedMotion of ["no-preference", "reduce"] as const) {
     await stub(page, signedOut);
     await page.goto("/");
 
-    const watch = page.getByRole("region", { name: "The needle knows first" });
+    const watch = page.getByRole("region", { name: "Friday, 16:49. Ship it." });
     await watch.scrollIntoViewIfNeeded();
     await expect(watch.locator("canvas")).toHaveCSS("opacity", "1", {
       timeout: 20_000

@@ -4,6 +4,7 @@ import type { Investigation } from "../../api/contracts";
 import { Decision } from "../investigation/decision";
 import { EvidenceDetails } from "../investigation/details";
 import { Folder } from "../../paper/folder";
+import { TurningSheet } from "../../paper/turning-sheet";
 import { Teeth } from "../../ui/teeth";
 import { useArrival } from "../../ui/use-arrival";
 import { associatedKeys, buildRows } from "../investigation/model";
@@ -13,6 +14,7 @@ import {
   timingFinding,
   workflowFinding
 } from "../investigation/wording";
+import { Pour } from "./pour";
 
 const FAILURE = new Date(2026, 10, 13, 16, 52, 11).getTime();
 const at = (minutes: number) =>
@@ -227,9 +229,9 @@ export function Example() {
       aria-labelledby="example-title"
       ref={section}
       onFocus={() => setTouched(true)}
-      className="pink-copy scroll-mt-16 overflow-clip"
+      className="scroll-mt-16 overflow-clip"
     >
-      <Teeth className="bg-carbon" />
+      <Teeth className="bg-night" />
       <div className="mx-auto max-w-7xl px-4 pt-20 pb-24 md:px-8 md:pt-28 md:pb-32">
         <h2 id="example-title" className="poster text-poster">
           The case file
@@ -240,54 +242,57 @@ export function Example() {
         </p>
 
         <div data-theme="light" className="mt-12 text-ink">
-          <Folder tab="checkout, Fri 13 Nov" cover={<Cover />} open={open}>
-            <dl className="grid gap-x-8 gap-y-6 p-5 md:grid-cols-3 md:p-8">
-              {FINDINGS.map(({ name, strength, text }) => (
-                <div key={name}>
-                  <dt className="text-sm text-ink-soft">{name}</dt>
-                  <dd>
-                    <p className="text-lg font-semibold">{strength}</p>
-                    <p className="mt-1 text-ink-soft">{text}</p>
-                  </dd>
-                </div>
-              ))}
-            </dl>
-            <div className="px-3 pb-6 md:px-8">
-              <Trail
-                investigation={EXAMPLE}
-                rows={ROWS}
-                associated={ASSOCIATED}
-                now={FAILURE}
-                selected={selected}
-                onSelect={setSelected}
-              />
-              <TrailKey />
-            </div>
-            <section
-              id="evidence-details"
-              aria-label="Selected evidence"
-              className="border-t border-line p-5 md:p-8"
-            >
-              <EvidenceDetails
-                key={selected}
-                row={ROWS.find(({ key }) => key === selected) ?? null}
-                investigation={EXAMPLE}
-              />
-            </section>
-            <section
-              aria-labelledby="example-decision"
-              className="border-t border-line p-5 md:p-8"
-            >
-              <h3 id="example-decision" className="text-xl font-semibold">
-                How it was decided
-              </h3>
-              <p className="mt-1 mb-6 max-w-2xl text-pretty text-ink-soft">
-                Every deployment nearby gets the same checks, including the ones
-                that don’t count. Open a tag to see why.
-              </p>
-              <Decision investigation={EXAMPLE} />
-            </section>
-          </Folder>
+          <Pour>
+            <Folder tab="checkout, Fri 13 Nov" cover={<Cover />} open={open}>
+              <dl className="grid gap-x-8 gap-y-6 p-5 md:grid-cols-3 md:p-8">
+                {FINDINGS.map(({ name, strength, text }) => (
+                  <div key={name}>
+                    <dt className="text-sm text-ink-soft">{name}</dt>
+                    <dd>
+                      <p className="text-lg font-semibold">{strength}</p>
+                      <p className="mt-1 text-ink-soft">{text}</p>
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+              <div className="px-3 pb-6 md:px-8">
+                <Trail
+                  investigation={EXAMPLE}
+                  rows={ROWS}
+                  associated={ASSOCIATED}
+                  now={FAILURE}
+                  selected={selected}
+                  onSelect={setSelected}
+                />
+                <TrailKey />
+              </div>
+              <section
+                id="evidence-details"
+                aria-label="Selected evidence"
+                className="border-t border-line"
+              >
+                <TurningSheet page={selected} className="p-5 md:p-8">
+                  <EvidenceDetails
+                    row={ROWS.find(({ key }) => key === selected) ?? null}
+                    investigation={EXAMPLE}
+                  />
+                </TurningSheet>
+              </section>
+              <section
+                aria-labelledby="example-decision"
+                className="border-t border-line p-5 md:p-8"
+              >
+                <h3 id="example-decision" className="text-xl font-semibold">
+                  How it was decided
+                </h3>
+                <p className="mt-1 mb-6 max-w-2xl text-pretty text-ink-soft">
+                  Every deployment nearby gets the same checks, including the
+                  ones that don’t count. Open a tag to see why.
+                </p>
+                <Decision investigation={EXAMPLE} />
+              </section>
+            </Folder>
+          </Pour>
         </div>
       </div>
     </section>
@@ -299,7 +304,7 @@ const Cover = () => (
     <p className="poster text-poster">Who broke checkout?</p>
     <p className="mt-6 font-print text-lg">Friday 13 November, 16:52</p>
     <p className="font-hand text-[2.5rem] leading-none">nobody saw anything</p>
-    <p className="mt-10 inline-block -rotate-6 rounded-md border-4 border-stamp px-4 py-1.5 text-title font-semibold text-stamp">
+    <p className="mt-10 inline-block -rotate-6 rounded-md border-4 border-ink px-4 py-1.5 text-title font-semibold">
       Not established
     </p>
   </div>

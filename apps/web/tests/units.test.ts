@@ -4,7 +4,12 @@ import * as z from "zod";
 import { requestJson } from "../src/api/client";
 import type { HealthCheck } from "../src/api/contracts";
 import { safeReturnTo } from "../src/auth/return-to";
-import { summarizeChecks } from "../src/pages/endpoints/model";
+import {
+  summarizeChecks,
+  summarizeEndpoints
+} from "../src/pages/endpoints/model";
+import { byDay } from "../src/pages/incidents";
+import { hang } from "../src/pages/investigation/silk";
 import {
   describeChanges,
   describeHealth,
@@ -36,6 +41,55 @@ import {
 import { at, check, endpoint, incident, installation } from "./fixtures";
 
 afterEach(() => vi.unstubAllGlobals());
+
+describe("lists", () => {
+  it("says how many endpoints are failing, and only then", () => {
+    const states = (...kinds: string[]) =>
+      kinds.map((kind) => ({ kind, text: "" })) as Parameters<
+        typeof summarizeEndpoints
+      >[0];
+
+    expect(summarizeEndpoints(states("failing", "healthy", "paused"))).toEqual({
+      failing: 1,
+      text: "1 of 3 is failing"
+    });
+    expect(summarizeEndpoints(states("healthy", "healthy")).text).toBe(
+      "All 2 latest checks were healthy"
+    );
+    // Nobody knows about the one that wasn't checked.
+    expect(summarizeEndpoints(states("healthy", "stale")).text).toBe(
+      "1 of 2 was healthy when last checked"
+    );
+    expect(summarizeEndpoints(states("paused")).text).toBe(
+      "Every check is paused"
+    );
+  });
+
+  it("puts open incidents first and the rest under their day", () => {
+    const resolved = { status: "resolved", recoveredAt: at(5) } as const;
+    const earlier = { startedAt: at(-60 * 48) };
+    const groups = byDay([
+      incident({ id: 4, ...resolved }),
+      incident({ id: 3, ...resolved }),
+      incident({ id: 2, ...resolved, ...earlier }),
+      incident({ id: 1, ...earlier })
+    ] as Parameters<typeof byDay>[0]);
+
+    expect(groups[0]![0]).toBe("Still open");
+    expect(groups.map(([, group]) => group.map(({ id }) => id))).toEqual([
+      [1],
+      [4, 3],
+      [2]
+    ]);
+  });
+});
+
+it("pulls a thread straight without moving its ends", () => {
+  expect(hang(20, 50, 0)).toBe("M20 0C30.000 0.333 40.000 0.667 50 1");
+  for (const slack of [0.5, 1]) {
+    expect(hang(20, 50, slack)).toMatch(/^M20 0C.* 50 1$/);
+  }
+});
 
 describe("landscapes", () => {
   const span = { start: Date.parse(at(-15)), end: Date.parse(at(7.5)) };
@@ -267,7 +321,7 @@ describe("overview descriptions", () => {
     expect(remarks([endpoint({ enabled: false })], quiet)[0]).toContain(
       "paused"
     );
-    expect(remarks([endpoint()], quiet)[0]).toContain("No open incidents");
+    expect(remarks([endpoint()], quiet)[0]).toContain("All quiet");
   });
 
   const github = (over = {}) => installation(over) as never;

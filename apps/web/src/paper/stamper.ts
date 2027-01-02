@@ -43,7 +43,7 @@ export function createStamper(
 
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(VIEW_ANGLE, 1, 1, 200);
-  const sky = new THREE.HemisphereLight("#ffffff", "#ffe2a0", 1.7);
+  const sky = new THREE.HemisphereLight("#ffffff", "#cfe0cc", 1.7);
   const key = new THREE.DirectionalLight("#ffffff", 2.4);
   key.castShadow = true;
   key.shadow.mapSize.set(1024, 1024);
@@ -76,15 +76,15 @@ export function createStamper(
 
   // The rubber lies on the wall at z = 0, and the handle points at the reader.
   part(new RoundedBoxGeometry(2.72, 0.92, 0.12, 3, 0.04), {
-    color: "#a3170f",
+    color: "#9a6a1c",
     roughness: 0.8
   }).position.z = 0.06;
   part(new RoundedBoxGeometry(2.9, 1.08, 0.42, 4, 0.08), {
-    color: "#d99a55",
+    color: "#c99a5b",
     roughness: 0.55
   }).position.z = 0.33;
   part(new THREE.CylinderGeometry(0.3, 0.34, 0.12, 40), {
-    color: "#d9dbe6",
+    color: "#dcd8c9",
     metalness: 0.7,
     roughness: 0.3
   })
@@ -104,7 +104,7 @@ export function createStamper(
     ].map(([x, y]) => new THREE.Vector2(x, y))
   );
   part(new THREE.LatheGeometry(outline.getPoints(48), 56), {
-    color: "#1b1470",
+    color: "#e3d6b4",
     roughness: 0.32,
     clearcoat: 1,
     clearcoatRoughness: 0.12
@@ -114,8 +114,8 @@ export function createStamper(
 
   const wallShape = new THREE.PlaneGeometry(200, 200);
   const wallMaterial = new THREE.ShadowMaterial({
-    color: "#7a4b00",
-    opacity: 0.36
+    color: "#020d08",
+    opacity: 0.5
   });
   const wall = new THREE.Mesh(wallShape, wallMaterial);
   wall.receiveShadow = true;

@@ -122,12 +122,12 @@ export function Watch() {
     <section
       id="watch"
       aria-labelledby="watch-title"
-      className="green-copy relative scroll-mt-16 overflow-clip"
+      className="relative scroll-mt-16 overflow-clip"
     >
-      <Teeth className="bg-wall" />
+      <Teeth className="bg-bar" />
       <div className="relative z-10 mx-auto max-w-7xl px-4 pt-20 md:px-8 md:pt-28">
         <h2 id="watch-title" className="poster text-poster">
-          The needle knows first
+          Friday, 16:49. Ship it.
         </h2>
         <p className="mt-5 max-w-xl text-lg text-pretty text-ink-soft">
           Commitopsy opens your address on a schedule and writes down every

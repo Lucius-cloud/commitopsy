@@ -137,10 +137,10 @@ export class Tape {
   }
 }
 
-const PAPER = "#fbfdf3";
-const GRID = "#b9dcc0";
-const INK = "#17143a";
-const TONES = { trail: "#1a56db", fail: "#c8321f", plain: INK };
+const PAPER = "#fbf8ef";
+const GRID = "#e0d2ab";
+const INK = "#12372a";
+const TONES = { trail: "#1a4fc4", fail: "#b3200f", plain: INK };
 
 export interface TapeView {
   /** CSS pixels. */

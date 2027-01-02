@@ -32,7 +32,7 @@ export function SignInPage({
         : "Use the GitHub account you work with.";
 
   return (
-    <main className="wall min-h-dvh px-4">
+    <main className="bottle min-h-dvh px-4">
       <title>Sign in – Commitopsy</title>
       {/* A slip of paper that hangs from the top of the screen. */}
       <div data-theme="light" className="feed paper-shadow mx-auto max-w-sm">

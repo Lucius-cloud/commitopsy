@@ -31,7 +31,10 @@ afterEach(() => vi.unstubAllGlobals());
 it("shows the whole story to signed-out visitors without WebGL", async () => {
   open(signedOut);
 
-  await screen.findByRole("heading", { level: 1, name: "Production broke. We kept the receipts." });
+  await screen.findByRole("heading", {
+    level: 1,
+    name: "Production broke. We kept the receipts."
+  });
   expect(
     screen.getAllByRole("heading").map((node) => node.textContent)
   ).toEqual(
@@ -109,7 +112,7 @@ it("lets visitors break a made-up service without WebGL", async () => {
   open(signedOut);
 
   const watch = await screen.findByRole("region", {
-    name: "The needle knows first"
+    name: "Friday, 16:49. Ship it."
   });
   await user.click(
     within(watch).getByRole("button", { name: "Deploy on a Friday" })

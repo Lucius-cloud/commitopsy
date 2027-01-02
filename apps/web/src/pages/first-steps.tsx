@@ -7,7 +7,7 @@ import { toast } from "sonner";
 import { describeError } from "../api/client";
 import type { Endpoint, GithubInstallation } from "../api/contracts";
 import { createEndpoint } from "../api/queries";
-import { controlClass, secondaryClass } from "../ui/button";
+import { controlClass, primaryClass, secondaryClass } from "../ui/button";
 import { Section } from "../ui/page";
 import { Suspect, type SuspectKind } from "../ui/suspect";
 import { ConnectButton } from "./github/connect-button";
@@ -29,12 +29,15 @@ export function FirstSteps({
   workspaceId,
   endpoints,
   installations,
-  progress: { watching, connected }
+  progress: { watching, connected },
+  urgent
 }: {
   workspaceId: string;
   endpoints: Endpoint[];
   installations: GithubInstallation[] | null;
   progress: Setup;
+  /** Something is failing, which matters more than the next step. */
+  urgent: boolean;
 }) {
   const recorded = Number(watching) + Number(connected);
 
@@ -106,7 +109,9 @@ export function FirstSteps({
           }
         >
           {watching && connected ? (
-            <GithubLink workspaceId={workspaceId}>Choose an address</GithubLink>
+            <GithubLink workspaceId={workspaceId} next={!urgent}>
+              Choose an address
+            </GithubLink>
           ) : null}
         </Step>
       </ol>
@@ -133,7 +138,7 @@ function Step({
         <Suspect
           key={String(done)}
           kind={done ? kind : "unknown"}
-          linked
+          linked={false}
           className={clsx(
             "w-14",
             done && kind === "health" ? "mb-1 h-14" : "h-16",
@@ -222,16 +227,19 @@ function TestRow({
 
 const GithubLink = ({
   workspaceId,
+  next = false,
   children
 }: {
   workspaceId: string;
+  /** The one thing left to do. */
+  next?: boolean;
   children: string;
 }) => (
   <p>
     <Link
       to="/w/$workspaceId/github"
       params={{ workspaceId }}
-      className={`${controlClass} ${secondaryClass}`}
+      className={`${controlClass} ${next ? primaryClass : secondaryClass}`}
     >
       {children}
     </Link>

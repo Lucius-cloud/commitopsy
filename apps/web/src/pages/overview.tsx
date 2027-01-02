@@ -30,7 +30,6 @@ import {
   describeHealth,
   describeIncidents,
   headline,
-  overviewArea,
   remarks,
   type Lane
 } from "./overview-model";
@@ -64,7 +63,6 @@ export function OverviewPage({ workspace }: { workspace: Workspace }) {
         workspaceId={workspace.id}
         endpoints={endpoints.data}
         incidents={incidents.data?.incidents}
-        area={overviewArea(incidents.data)}
       >
         <h1 className="poster max-w-3xl text-hero">
           <Words key={title}>{title}</Words>
@@ -120,6 +118,7 @@ export function OverviewPage({ workspace }: { workspace: Workspace }) {
             endpoints={endpoints.data}
             installations={github.data}
             progress={progress}
+            urgent={latest !== undefined}
           />
         ) : null}
 
@@ -147,8 +146,9 @@ export function OverviewPage({ workspace }: { workspace: Workspace }) {
           </Part>
         )}
 
-        <Part title="Incidents" lane={incident} query={incidents}>
-          {past.length > 0 ? (
+        {/* The title of the page already says when there is nothing to list. */}
+        {incident && past.length === 0 ? null : (
+          <Part title="Incidents" lane={incident} query={incidents}>
             <ul className={billsClass}>
               {past.map((item) => (
                 <IncidentRow
@@ -158,8 +158,8 @@ export function OverviewPage({ workspace }: { workspace: Workspace }) {
                 />
               ))}
             </ul>
-          ) : null}
-        </Part>
+          </Part>
+        )}
 
         {progress && !github.data?.length ? null : (
           <Part title="Changes" lane={changes} query={github}>

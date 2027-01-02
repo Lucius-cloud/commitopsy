@@ -9,7 +9,7 @@ export const controlClass =
 export const secondaryClass =
   "border border-line bg-raised text-ink hover:bg-hover";
 
-export const primaryClass = "bg-ink text-surface hover:bg-ink-hover";
+export const primaryClass = "bg-action text-on-action hover:bg-action-hover";
 
 interface ButtonProps extends ComponentProps<"button"> {
   variant?: "primary" | "secondary";

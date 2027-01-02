@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
+import { ChevronDown } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
@@ -11,15 +12,18 @@ import {
   recentIncidentsQuery,
   updateEndpoint
 } from "../../api/queries";
+import { DoorSign } from "../../paper/door-sign";
 import { Button, controlClass, secondaryClass } from "../../ui/button";
 import { Dialog } from "../../ui/dialog";
+import { MenuItem, MenuPopup, MenuRoot, MenuTrigger } from "../../ui/menu";
 import { MessagePage } from "../../ui/message-page";
 import { Fact, Facts } from "../../ui/facts";
 import { PageTitle, PageTop, Section } from "../../ui/page";
+import { Skeleton } from "../../ui/skeleton";
 import { dateTime, duration } from "../../ui/time";
 import { billsClass, IncidentRow } from "../incidents";
 import { EndpointForm } from "./endpoint-form";
-import { HealthHistory, ResponseChart, StateText } from "./health";
+import { HealthHistory, ResponseChart } from "./health";
 import { describeEndpoint, summarizeChecks } from "./model";
 import { SourceSection } from "./source";
 
@@ -37,11 +41,7 @@ export function EndpointPage({
   }
 
   if (!query.isError) {
-    return (
-      <p role="status" className="py-14 text-ink-soft">
-        Loading…
-      </p>
-    );
+    return <Skeleton title />;
   }
 
   const missing =
@@ -116,21 +116,20 @@ function EndpointReport({
 
   const now = (
     <div>
-      <p className="text-title [&>span]:font-semibold">
-        {health.data ? (
-          <StateText
-            state={describeEndpoint(
-              endpoint,
-              health.data.healthChecks,
-              health.dataUpdatedAt
-            )}
-          />
-        ) : (
-          <span className="text-ink-soft">
-            {health.isError ? "Health couldn’t load" : "Loading health…"}
-          </span>
-        )}
-      </p>
+      {health.data ? (
+        <DoorSign
+          large
+          state={describeEndpoint(
+            endpoint,
+            health.data.healthChecks,
+            health.dataUpdatedAt
+          )}
+        />
+      ) : (
+        <p className="min-h-25 text-title text-ink-soft">
+          {health.isError ? "Health couldn’t load" : "Loading health…"}
+        </p>
+      )}
       {endpoint.enabled ? null : (
         <p className="mt-2 max-w-xl text-ink-soft">
           Failures aren’t noticed while checks are paused, and an open incident
@@ -143,7 +142,7 @@ function EndpointReport({
   return (
     <article className="pb-8 md:pb-10">
       <title>{`${endpoint.name} – Commitopsy`}</title>
-      <PageTop area="endpoints">
+      <PageTop>
         <Link
           to="/w/$workspaceId/endpoints"
           params={{ workspaceId: workspace.id }}
@@ -159,14 +158,25 @@ function EndpointReport({
             </p>
           </div>
           {canManage ? (
-            <div data-guide="endpoint-actions" className="relative flex gap-3">
-              <Button onClick={() => setEditing(true)}>Edit</Button>
-              <Button
-                pending={toggle.isPending}
-                onClick={() => toggle.mutate()}
-              >
-                {endpoint.enabled ? "Pause checks" : "Resume checks"}
-              </Button>
+            <div data-guide="endpoint-actions" className="relative">
+              <MenuRoot>
+                <MenuTrigger className="border border-line bg-raised font-medium">
+                  Manage
+                  <ChevronDown aria-hidden size={16} />
+                </MenuTrigger>
+                <MenuPopup align="end">
+                  <MenuItem onClick={() => setEditing(true)}>
+                    Edit endpoint
+                  </MenuItem>
+                  <MenuItem
+                    onClick={() => {
+                      if (!toggle.isPending) toggle.mutate();
+                    }}
+                  >
+                    {endpoint.enabled ? "Pause checks" : "Resume checks"}
+                  </MenuItem>
+                </MenuPopup>
+              </MenuRoot>
             </div>
           ) : null}
         </div>

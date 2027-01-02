@@ -124,7 +124,7 @@ export const PAGES: Record<string, PageGuide> = {
       },
       {
         title: "Edit and pause",
-        text: "Change its name or how often it is checked. While checks are paused, failures aren’t noticed.",
+        text: "Under Manage you can change its name or how often it is checked. While checks are paused, failures aren’t noticed.",
         at: '[data-guide="endpoint-actions"]'
       },
       {

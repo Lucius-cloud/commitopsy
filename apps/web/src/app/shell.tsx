@@ -1,14 +1,12 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, Outlet, useNavigate } from "@tanstack/react-router";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { Link, Outlet, useLocation, useNavigate } from "@tanstack/react-router";
 import clsx from "clsx";
 import { ChevronsUpDown } from "lucide-react";
 import { toast } from "sonner";
 
 import type { Me, Workspace } from "../api/contracts";
-import { recentIncidentsQuery, signOut } from "../api/queries";
+import { signOut } from "../api/queries";
 import { Guide, useLeaflet } from "../guide/leaflet";
-import { overviewArea } from "../pages/overview-model";
-import type { Area } from "../ui/band";
 import { Button } from "../ui/button";
 import { Logo } from "../ui/logo";
 import {
@@ -22,21 +20,21 @@ import {
   MenuSeparator,
   MenuTrigger
 } from "../ui/menu";
+import { Moving } from "../ui/motion";
+import { Teeth } from "../ui/teeth";
 import { setTheme, useTheme, type ThemeChoice } from "../ui/theme";
 
 const navLinkClass =
   "relative isolate flex min-h-11 items-center px-1.5 text-sm font-medium text-ink-soft " +
   "min-[375px]:px-2.5 min-[375px]:text-base " +
-  "transition-colors duration-150 hover:text-ink aria-[current=page]:text-ink sm:px-4 lg:h-16";
+  "transition-colors duration-150 hover:text-ink aria-[current=page]:text-desk-ink sm:px-4 lg:h-16";
 
-/** The index tab of the page's sheet, in the same colour and joined to it. */
-const tab = (area: Area | undefined) => ({
-  className: clsx(
-    "before:absolute before:inset-0 before:-z-10 before:rounded-t-lg lg:before:top-2.5",
-    area ? "before:bg-surface" : "before:bg-hover"
-  ),
-  "data-area": area
-});
+/** A piece of the page that comes up through the torn edge of the bar. */
+const tab = {
+  className:
+    "before:absolute before:inset-x-0 before:top-0 before:-bottom-3 before:-z-10 " +
+    "before:rounded-t-lg before:bg-desk lg:before:top-2.5"
+};
 
 export function Shell({
   me,
@@ -48,21 +46,21 @@ export function Shell({
   current: Workspace | undefined;
 }) {
   const leaflet = useLeaflet();
-  // Only what the overview has loaded, for the colour of its tab.
-  const recent = useQuery({
-    ...recentIncidentsQuery(current?.id ?? ""),
-    enabled: false
-  });
+  const page = useLocation({ select: ({ pathname }) => pathname });
 
   return (
-    <>
+    <Moving>
       <a
         href="#content"
         className="sr-only z-30 rounded bg-raised px-4 py-3 focus:not-sr-only focus:fixed focus:top-2 focus:left-2"
       >
         Skip to content
       </a>
-      <header className="bg-surface text-ink lg:sticky lg:top-0 lg:z-20">
+      <header className="bottle relative z-20 lg:sticky lg:top-0">
+        <Teeth
+          key={page}
+          className="edge-in absolute inset-x-0 top-full bg-bar"
+        />
         <div className="mx-auto flex min-h-16 max-w-7xl flex-wrap items-center gap-x-2 px-4 md:px-8">
           <Link to="/" className="mr-2 rounded py-2">
             <Logo />
@@ -70,7 +68,7 @@ export function Shell({
           <div className="order-last w-full min-w-0 pb-2 lg:order-none lg:w-auto lg:max-w-64 lg:pb-0">
             <WorkspaceMenu workspaces={workspaces} current={current} />
           </div>
-          <div className="ml-auto flex items-center gap-1 lg:order-last lg:ml-3">
+          <div className="ml-auto flex items-center gap-1 lg:order-last lg:ml-0">
             {current ? (
               <Button
                 aria-expanded={leaflet.open}
@@ -87,14 +85,14 @@ export function Shell({
           {current ? (
             <nav
               aria-label="Workspace"
-              className="order-last flex w-full justify-between sm:justify-start sm:gap-x-1 lg:order-none lg:ml-auto lg:w-auto"
+              className="order-last flex w-full justify-between sm:justify-start sm:gap-x-1 lg:order-none lg:mx-auto lg:w-auto"
             >
               <Link
                 to="/w/$workspaceId"
                 params={{ workspaceId: current.id }}
                 activeOptions={{ exact: true }}
                 className={navLinkClass}
-                activeProps={tab(overviewArea(recent.data))}
+                activeProps={tab}
               >
                 Overview
               </Link>
@@ -102,7 +100,7 @@ export function Shell({
                 to="/w/$workspaceId/incidents"
                 params={{ workspaceId: current.id }}
                 className={navLinkClass}
-                activeProps={tab("incidents")}
+                activeProps={tab}
               >
                 Incidents
               </Link>
@@ -110,7 +108,7 @@ export function Shell({
                 to="/w/$workspaceId/endpoints"
                 params={{ workspaceId: current.id }}
                 className={navLinkClass}
-                activeProps={tab("endpoints")}
+                activeProps={tab}
               >
                 Endpoints
               </Link>
@@ -118,7 +116,7 @@ export function Shell({
                 to="/w/$workspaceId/github"
                 params={{ workspaceId: current.id }}
                 className={navLinkClass}
-                activeProps={tab("github")}
+                activeProps={tab}
               >
                 GitHub
               </Link>
@@ -142,7 +140,7 @@ export function Shell({
           <Outlet />
         </div>
       </main>
-    </>
+    </Moving>
   );
 }
 

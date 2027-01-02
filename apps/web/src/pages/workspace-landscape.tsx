@@ -1,7 +1,6 @@
 import { useCallback, useMemo, type ReactNode } from "react";
 
 import type { Endpoint, HealthCheck, IncidentPage } from "../api/contracts";
-import type { Area } from "../ui/band";
 import { Landscape, type Picture, type Sign } from "./landscape";
 import {
   columnAt,
@@ -20,11 +19,9 @@ export function WorkspaceLandscape({
   workspaceId,
   endpoints,
   incidents,
-  area,
   children
 }: {
   workspaceId: string;
-  area: Area | undefined;
   /** Left out while loading. */
   endpoints: Endpoint[] | undefined;
   incidents: IncidentPage["incidents"] | undefined;
@@ -70,13 +67,31 @@ export function WorkspaceLandscape({
     },
     [known]
   );
+  const arrival = useMemo(() => {
+    const { lanes, span } = known;
+    const lane = lanes.reduce(
+      (latest, [check], index) =>
+        check && check.checkedAt > (lanes[latest]?.[0]?.checkedAt ?? "")
+          ? index
+          : latest,
+      0
+    );
+    const check = lanes[lane]?.[0];
+    return check && loaded
+      ? {
+          id: check.id,
+          column: columnAt(span.end, span) - 1,
+          row: laneRow(lane, lanes.length)
+        }
+      : undefined;
+  }, [known, loaded]);
   const marks = useMemo(() => minutes(known.lanes, known.span), [known]);
 
   return (
     <Landscape
-      area={area}
       span={loaded ? known.span : undefined}
       draw={draw}
+      arrival={arrival}
       player={
         marks.length > 1
           ? { label: "Rewind the health checks", marks, live }

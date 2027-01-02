@@ -30,6 +30,32 @@ export function describeEndpoint(
     : { kind: "failing", text: describeCheck(last) };
 }
 
+/** One sentence about a list of endpoints, from their latest checks only. */
+export function summarizeEndpoints(states: EndpointState[]) {
+  const count = (kind: EndpointState["kind"]) =>
+    states.filter((state) => state.kind === kind).length;
+  const failing = count("failing");
+  const healthy = count("healthy");
+  const total = states.length;
+  const unknown = total - failing - healthy - count("paused");
+
+  return {
+    failing,
+    text:
+      failing > 0
+        ? `${failing} of ${total} ${failing === 1 ? "is" : "are"} failing`
+        : healthy === total
+          ? total === 1
+            ? "The latest check was healthy"
+            : `All ${total} latest checks were healthy`
+          : unknown > 0
+            ? `${healthy} of ${total} ${healthy === 1 ? "was" : "were"} healthy when last checked`
+            : healthy > 0
+              ? `${healthy} of ${total} ${healthy === 1 ? "is" : "are"} healthy, the rest are paused`
+              : "Every check is paused"
+  };
+}
+
 /** What the loaded checks add up to. Null when there are none. */
 export function summarizeChecks(checks: HealthCheck[]) {
   if (checks.length === 0) return null;
@@ -112,8 +138,7 @@ const SOURCE_REFUSALS: Record<string, string> = {
     "This workflow is no longer active. Choose another.",
   github_workflow_discovery_failed:
     "GitHub didn’t return the workflows. Try again in a moment.",
-  github_workflow_discovery_unavailable:
-    "GitHub isn’t set up on this server."
+  github_workflow_discovery_unavailable: "GitHub isn’t set up on this server."
 };
 
 export const describeSourceRefusal = (code: string) => SOURCE_REFUSALS[code];

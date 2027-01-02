@@ -1,4 +1,9 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  useMutation,
+  useQueries,
+  useQuery,
+  useQueryClient
+} from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ExternalLink } from "lucide-react";
 import clsx from "clsx";
@@ -18,7 +23,12 @@ import {
   syncRepositories,
   workflowsQuery
 } from "../../api/queries";
-import { Button, controlClass, secondaryClass } from "../../ui/button";
+import {
+  Button,
+  controlClass,
+  primaryClass,
+  secondaryClass
+} from "../../ui/button";
 import { Fact, Facts } from "../../ui/facts";
 import { Field, inputClass } from "../../ui/field";
 import {
@@ -48,7 +58,7 @@ export function GithubPage({ workspace }: { workspace: Workspace }) {
   return (
     <div className="pb-10 md:pb-16">
       <title>{`GitHub – ${workspace.name} – Commitopsy`}</title>
-      <PageTop area="github">
+      <PageTop>
         <PageHeader
           title="GitHub"
           action={
@@ -104,7 +114,7 @@ export function GithubPage({ workspace }: { workspace: Workspace }) {
           </>
         ) : (
           <>
-            <EndpointSources workspaceId={workspace.id} />
+            <EndpointSources workspaceId={workspace.id} canManage={canManage} />
             {installations.map((installation) => (
               <Installation
                 key={installation.installationId}
@@ -385,15 +395,43 @@ function Workflows(props: {
   );
 }
 
-function EndpointSources({ workspaceId }: { workspaceId: string }) {
+function EndpointSources({
+  workspaceId,
+  canManage
+}: {
+  workspaceId: string;
+  canManage: boolean;
+}) {
   const query = useQuery(endpointsQuery(workspaceId));
   const [limit, setLimit] = useState(STEP);
+  const shown = query.data?.slice(0, limit) ?? [];
+  const sources = useQueries({
+    queries: shown.map(({ id }) =>
+      deploymentSourcesQuery(workspaceId, String(id))
+    )
+  });
+  // The one thing left to do here, if any.
+  const unlinked = shown.find((_, index) =>
+    sources[index]?.data?.every(({ retiredAt }) => retiredAt !== null)
+  );
 
   return (
     <Section
       id="usage-title"
       title="What each endpoint is compared with"
       note="A solid line means a repository is linked. A dotted one means there is nothing to compare its incidents with. Open an endpoint to change it."
+      aside={
+        canManage && unlinked ? (
+          <Link
+            to="/w/$workspaceId/endpoints/$endpointId"
+            params={{ workspaceId, endpointId: String(unlinked.id) }}
+            hash="source-title"
+            className={`${controlClass} ${primaryClass}`}
+          >
+            Link {shown.length === 1 ? "it to a repository" : "the next one"}
+          </Link>
+        ) : null
+      }
     >
       {query.data ? (
         query.data.length === 0 ? (
@@ -410,7 +448,7 @@ function EndpointSources({ workspaceId }: { workspaceId: string }) {
         ) : (
           <>
             <ul className={rowsClass}>
-              {query.data.slice(0, limit).map((endpoint) => (
+              {shown.map((endpoint) => (
                 <EndpointSource
                   key={endpoint.id}
                   endpoint={endpoint}

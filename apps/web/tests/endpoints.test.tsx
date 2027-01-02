@@ -152,8 +152,12 @@ describe("endpoint list", () => {
       })
     );
 
-    await user.click(await screen.findByRole("button", { name: "Add endpoint" }));
-    const dialog = await screen.findByRole("dialog", { name: "Add an endpoint" });
+    await user.click(
+      await screen.findByRole("button", { name: "Add endpoint" })
+    );
+    const dialog = await screen.findByRole("dialog", {
+      name: "Add an endpoint"
+    });
     const save = within(dialog).getByRole("button", { name: "Add endpoint" });
     const address = within(dialog).getByLabelText("Address");
 
@@ -185,7 +189,10 @@ describe("endpoint list", () => {
   it("offers members nothing they can’t do", async () => {
     open(
       list,
-      replies({ ...member, [`GET ${base}/endpoints`]: [200, { endpoints: [] }] })
+      replies({
+        ...member,
+        [`GET ${base}/endpoints`]: [200, { endpoints: [] }]
+      })
     );
 
     await screen.findByText(/Ask a workspace owner or admin/);
@@ -207,11 +214,17 @@ describe("endpoint page", () => {
       })
     );
 
-    await user.click(await screen.findByRole("button", { name: "Pause checks" }));
+    await user.click(await screen.findByRole("button", { name: "Manage" }));
+    await user.click(
+      await screen.findByRole("menuitem", { name: "Pause checks" })
+    );
     expect(sent(`PATCH ${ENDPOINT}`)[0]?.body).toEqual({ enabled: false });
 
     api[`GET ${ENDPOINT}`] = [200, { endpoint: endpoint({ enabled: false }) }];
-    await user.click(screen.getByRole("button", { name: "Edit" }));
+    await user.click(screen.getByRole("button", { name: "Manage" }));
+    await user.click(
+      await screen.findByRole("menuitem", { name: "Edit endpoint" })
+    );
     const dialog = await screen.findByRole("dialog", { name: "Edit endpoint" });
     expect(within(dialog).queryByLabelText("Address")).not.toBeInTheDocument();
     await user.selectOptions(
@@ -221,7 +234,7 @@ describe("endpoint page", () => {
     await user.click(
       within(dialog).getByRole("button", { name: "Save changes" })
     );
-    await screen.findByText("Checks paused");
+    await screen.findByText("Paused");
     expect(sent(`PATCH ${ENDPOINT}`)[1]?.body).toEqual({
       name: "Checkout API",
       intervalSeconds: 300
@@ -240,7 +253,9 @@ describe("endpoint page", () => {
     );
     const rows = () => screen.getAllByRole("row").length - 1;
 
-    const more = await screen.findByRole("button", { name: "Show older checks" });
+    const more = await screen.findByRole("button", {
+      name: "Show older checks"
+    });
     expect(rows()).toBe(8);
     await user.click(more);
     await vi.waitFor(() => expect(rows()).toBe(12));
@@ -294,8 +309,12 @@ describe("endpoint page", () => {
       await screen.findByRole("button", { name: "Choose source" })
     );
     const dialog = await screen.findByRole("dialog");
-    await user.click(within(dialog).getByRole("button", { name: "Save source" }));
-    expect(within(dialog).getByText("Choose a repository.")).toBeInTheDocument();
+    await user.click(
+      within(dialog).getByRole("button", { name: "Save source" })
+    );
+    expect(
+      within(dialog).getByText("Choose a repository.")
+    ).toBeInTheDocument();
 
     await user.type(within(dialog).getByLabelText("Repository"), "check");
     await user.click(
@@ -310,7 +329,9 @@ describe("endpoint page", () => {
       200,
       { deploymentSources: [source()] }
     ];
-    await user.click(within(dialog).getByRole("button", { name: "Save source" }));
+    await user.click(
+      within(dialog).getByRole("button", { name: "Save source" })
+    );
 
     await screen.findByText(".github/workflows/deploy.yml");
     expect(sent(`PUT ${ENDPOINT}/deployment-source`)[0]?.body).toEqual({
@@ -361,13 +382,16 @@ describe("endpoint page", () => {
     open(path, replies(member));
 
     await screen.findByText(/owner or admin to choose one/);
-    for (const name of ["Edit", "Pause checks", "Choose source"]) {
+    for (const name of ["Manage", "Choose source"]) {
       expect(screen.queryByRole("button", { name })).not.toBeInTheDocument();
     }
   });
 
   it("explains an endpoint that isn’t in the workspace", async () => {
-    open(path, replies({ [`GET ${ENDPOINT}`]: [404, { error: "endpoint_not_found" }] }));
+    open(
+      path,
+      replies({ [`GET ${ENDPOINT}`]: [404, { error: "endpoint_not_found" }] })
+    );
     await screen.findByRole("heading", { name: /isn’t in this workspace/ });
   });
 });

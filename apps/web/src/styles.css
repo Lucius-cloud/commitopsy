@@ -10,263 +10,108 @@
 );
 
 /*
+ * One desk: bottle green, manila card, paper and a little brass. It is the same
+ * on every page, so a colour never says where you are or how things are going.
+ *
  * Two hues carry meaning and nothing else uses them:
  * - fail: an observed failure.
- * - trail: evidence.
+ * - trail: linked evidence.
  *
- * Everything else, buttons included, is ink on a neutral ground, or on paper.
- * Yellow is a highlighter on paper, and the wall of the public pages. Healthy and
- * uncertain states stay neutral too. Certainty is shown by line style and
- * words, because an amber was indistinguishable from the red for people with
- * red-green colour blindness.
+ * Healthy and uncertain states stay neutral. They are told apart by words and
+ * line styles, because green would claim too much, and an amber was
+ * indistinguishable from the red for people with red-green colour blindness.
  */
 :root,
 [data-theme="light"] {
   color-scheme: light;
-  --surface: #f6f6fc;
-  --raised: #ffffff;
-  --hover: #ebeaf6;
-  --line: #dddcec;
-  --line-strong: #77749b;
-  --ink: #17143a;
-  --ink-soft: #555279;
-  --ink-hover: #332e6b;
-  --fail: #c8321f;
-  --trail: #1a56db;
-  --suspect: #1a56db;
-  --bystander: #8f8cb0;
-  --folder: #f1cd8b;
-  --folder-front: #e9c07a;
-  --backdrop: rgb(23 20 58 / 0.4);
-  --shadow: 0 12px 32px rgb(23 20 58 / 0.14);
+  --surface: #e8ddc3;
+  --raised: #fbf8ef;
+  --hover: #f3ecda;
+  --line: #cdbf9b;
+  --line-strong: #756d4c;
+  --ink: #12372a;
+  --ink-soft: #46553f;
+  --fail: #b3200f;
+  --trail: #1a4fc4;
+  /* The one thing to do on a page. */
+  --action: #12372a;
+  --action-hover: #1f5240;
+  --on-action: #fbf8ef;
+  /* The bar above every page, and the page it lies on. */
+  --bar: #12372a;
+  --desk: #e8ddc3;
+  --desk-ink: #12372a;
+  --suspect: #1a4fc4;
+  --bystander: #8c8a6c;
+  --folder: #cbae76;
+  --folder-front: #c0a065;
+  --backdrop: rgb(10 31 23 / 0.5);
+  --shadow: 0 12px 32px rgb(59 47 20 / 0.2);
   /* The posts of a landscape: low, high, and lit from below. */
-  --post: #e8e7f3;
-  --post-high: #a19ec4;
-  --post-shade: #c2c0da;
-  --post-fail: #c8321f;
+  --post: #e3d6b6;
+  --post-high: #4d7560;
+  --post-shade: #cdbd94;
+  --post-fail: #c41f0c;
 }
 
 [data-theme="dark"] {
   color-scheme: dark;
-  --surface: #15122f;
-  --raised: #1e1a40;
-  --hover: #292453;
-  --line: #3a3564;
-  --line-strong: #8a86b4;
-  --ink: #f3f2fb;
-  --ink-soft: #b3afd3;
-  --ink-hover: #dbd8f0;
-  --fail: #ff7b66;
-  --trail: #7fb0ff;
-  --suspect: #3f7dff;
-  --bystander: #6b679a;
-  --folder: #332d66;
-  --folder-front: #3d3678;
+  --surface: #10251c;
+  --raised: #183429;
+  --hover: #214537;
+  --line: #2f5545;
+  --line-strong: #7f9c87;
+  --ink: #efe6cf;
+  --ink-soft: #b6c4ac;
+  --fail: #ff8a75;
+  --trail: #8fbaff;
+  --action: #e9a63a;
+  --action-hover: #f4bd60;
+  --on-action: #12372a;
+  --bar: #1d4a39;
+  --desk: #10251c;
+  --desk-ink: #efe6cf;
+  --suspect: #4e8aff;
+  --bystander: #7c8b76;
+  --folder: #5b4d2e;
+  --folder-front: #665735;
   --backdrop: rgb(0 0 0 / 0.6);
   --shadow: 0 12px 32px rgb(0 0 0 / 0.45);
-  --post: #332e5e;
-  --post-high: #aaa5d6;
-  --post-shade: #4a4480;
-  --post-fail: #e03a20;
+  --post: #285140;
+  --post-high: #d9c795;
+  --post-shade: #356650;
+  --post-fail: #e8402a;
 }
 
-/*
- * Signed in, every area is a copy from the same pad, so its colour says where
- * you are. The overview turns to carbon paper while something is failing. In
- * the dark theme these are the same colours at night.
- */
-[data-area] {
-  --line: #17143a;
-  --line-strong: #17143a;
-  --ink: #17143a;
-  --ink-hover: #332e6b;
-  --fail: #a81a0a;
-  --trail: #1a3fb0;
-}
-
-[data-area="calm"] {
-  --surface: #ffc61a;
-  --raised: #ffd95c;
-  --hover: #ffe48a;
-  --ink-soft: #463408;
-  --post: #ffe7a0;
-  --post-high: #f09a00;
-  --post-shade: #ffd05a;
-  --post-fail: #e3240c;
-}
-
-[data-area="endpoints"] {
-  --surface: #8ee2ac;
-  --raised: #bdf0ce;
-  --hover: #d6f7e1;
-  --ink-soft: #16402d;
-}
-
-[data-area="incidents"] {
-  --surface: #ffabbd;
-  --raised: #ffcdd8;
-  --hover: #ffe0e7;
-  --ink-soft: #561f42;
-  --fail: #9c1207;
-  --post: #ffdbe3;
-  --post-high: #e27f9a;
-  --post-shade: #f3a5b8;
-  --post-fail: #c41a0a;
-}
-
-[data-area="github"] {
-  --surface: #9ad6ff;
-  --raised: #c9e9ff;
-  --hover: #e0f2ff;
-  --ink-soft: #173f63;
-}
-
-[data-theme="dark"] [data-area] {
-  --ink-hover: #ffffff;
-  --fail: #ffa797;
-  --trail: #a9c9ff;
-}
-
-[data-theme="dark"] [data-area="calm"] {
-  --surface: #4c3100;
-  --raised: #624106;
-  --hover: #744e0c;
-  --line: #8a621c;
-  --line-strong: #c29a4e;
-  --ink: #ffedb8;
-  --ink-soft: #ecc97c;
-  --post: #6e4a0c;
-  --post-high: #f0b840;
-  --post-shade: #7d5814;
-  --post-fail: #f03a1c;
-}
-
-[data-theme="dark"] [data-area="endpoints"] {
-  --surface: #0c3f2a;
-  --raised: #145238;
-  --hover: #1c6446;
-  --line: #2f7a58;
-  --line-strong: #63a582;
-  --ink: #dcfbe7;
-  --ink-soft: #9bd8b5;
-}
-
-[data-theme="dark"] [data-area="incidents"] {
-  --surface: #4a1a3c;
-  --raised: #5f254e;
-  --hover: #71305e;
-  --line: #874473;
-  --line-strong: #bd7fa8;
-  --ink: #ffe3ea;
-  --ink-soft: #efaecb;
-  --post: #5f3354;
-  --post-high: #dc95bd;
-  --post-shade: #5a3a58;
-  --post-fail: #f03a1c;
-}
-
-[data-theme="dark"] [data-area="github"] {
-  --surface: #0a3a5e;
-  --raised: #124b76;
-  --hover: #1a5b8c;
-  --line: #2f71a3;
-  --line-strong: #6299c2;
-  --ink: #dff1ff;
-  --ink-soft: #9fcdf0;
-}
-
-/* Carbon paper is dark in any light. */
-:root [data-area="trouble"] {
+/* Bottle green, in any theme: the bar, the front door and the way out. */
+@utility bottle {
   color-scheme: dark;
-  --surface: #1d1859;
-  --raised: #29236f;
-  --hover: #352e88;
-  --line: #3b3590;
-  --line-strong: #9793d3;
-  --ink: #f3f2fb;
-  --ink-soft: #c0bdec;
-  --ink-hover: #ffffff;
-  --fail: #ff8672;
+  --surface: var(--bar);
+  --raised: color-mix(in srgb, var(--surface), #f2e9d2 7%);
+  --hover: color-mix(in srgb, var(--surface), #f2e9d2 13%);
+  --line: color-mix(in srgb, var(--surface), #f2e9d2 24%);
+  --line-strong: #8fac97;
+  --ink: #f2e9d2;
+  --ink-soft: #c6d0b8;
+  --fail: #ff8a75;
   --trail: #8fbaff;
-  --post: #37318a;
-  --post-high: #b0aaf0;
-  --post-shade: #4a4490;
-  --post-fail: #f03a1c;
-}
-
-/*
- * The public pages use the copies a receipt pad is made in: yellow, green, pink
- * and blue, with carbon paper between them. They look the same in any theme.
- */
-@utility wall {
-  color-scheme: light;
-  --surface: #ffc61a;
-  --raised: #ffd95c;
-  --hover: #ffd95c;
-  --line: #17143a;
-  --line-strong: #17143a;
-  --ink: #17143a;
-  --ink-soft: #463408;
-  --ink-hover: #332e6b;
-  --fail: #a81a0a;
-  --trail: #1a3fb0;
+  --action: #e9a63a;
+  --action-hover: #f4bd60;
+  --on-action: #12372a;
   background: var(--surface);
   color: var(--ink);
 }
 
-@utility pink-copy {
-  color-scheme: light;
-  --surface: #ffabbd;
-  --raised: #ffcdd8;
-  --hover: #ffcdd8;
-  --line: #17143a;
-  --line-strong: #17143a;
-  --ink: #17143a;
-  --ink-soft: #561f42;
-  --ink-hover: #332e6b;
-  background: var(--surface);
-  color: var(--ink);
-}
-
-@utility green-copy {
-  color-scheme: light;
-  --surface: #8ee2ac;
-  --raised: #bdf0ce;
-  --hover: #bdf0ce;
-  --line: #17143a;
-  --line-strong: #17143a;
-  --ink: #17143a;
-  --ink-soft: #16402d;
-  --ink-hover: #332e6b;
-  --fail: #a81a0a;
-  --trail: #1a3fb0;
-  background: var(--surface);
-  color: var(--ink);
-}
-
-@utility sky-copy {
-  color-scheme: light;
-  --surface: #9ad6ff;
-  --raised: #c9e9ff;
-  --hover: #c9e9ff;
-  --line: #17143a;
-  --line-strong: #17143a;
-  --ink: #17143a;
-  --ink-soft: #173f63;
-  --ink-hover: #332e6b;
-  background: var(--surface);
-  color: var(--ink);
-}
-
-@utility carbon {
-  --surface: #1d1859;
-  --raised: #29236f;
-  --hover: #352e88;
-  --line: #3b3590;
-  --line-strong: #9793d3;
-  --ink-soft: #c0bdec;
-  --suspect: #4e8aff;
-  --bystander: #7f7ab8;
+/* The same green with the lights off. */
+@utility night {
+  color-scheme: dark;
+  --surface: #0a1f17;
+  --raised: #14332a;
+  --hover: #1d4438;
+  --line: #2b4f40;
+  --line-strong: #7f9c87;
+  --ink: #f2e9d2;
+  --ink-soft: #b9c6ad;
   background: var(--surface);
   color: var(--ink);
 }
@@ -280,7 +125,12 @@
   --color-line-strong: var(--line-strong);
   --color-ink: var(--ink);
   --color-ink-soft: var(--ink-soft);
-  --color-ink-hover: var(--ink-hover);
+  --color-action: var(--action);
+  --color-action-hover: var(--action-hover);
+  --color-on-action: var(--on-action);
+  --color-bar: var(--bar);
+  --color-desk: var(--desk);
+  --color-desk-ink: var(--desk-ink);
   --color-fail: var(--fail);
   --color-trail: var(--trail);
   --color-suspect: var(--suspect);
@@ -288,21 +138,21 @@
   --color-folder: var(--folder);
   --color-folder-front: var(--folder-front);
   --color-eye: #ffffff;
-  --color-pupil: #17143a;
+  --color-pupil: #0a1f17;
   /* Paper and print look the same in any light. */
-  --color-paper: #fdfdfb;
-  --color-print: #211f26;
-  --color-marker: #ffd53d;
-  --color-stamp: #c91f19;
-  --color-wall: #ffc61a;
-  --color-pink-copy: #ffabbd;
-  --color-green-copy: #8ee2ac;
-  --color-sky-copy: #9ad6ff;
-  --color-carbon: #1d1859;
+  --color-paper: #fbf8ef;
+  --color-print: #1b241f;
+  --color-marker: #f0b94d;
+  /* An observed failure, printed on paper. */
+  --color-stamp: #b3200f;
+  --color-bottle: #12372a;
+  --color-night: #0a1f17;
+  --color-manila: #e8ddc3;
   /* The machine that draws the charts. */
-  --color-recorder: #2f2a86;
+  --color-recorder: #1a4a38;
   --color-backdrop: var(--backdrop);
   --shadow-float: var(--shadow);
+  --shadow-sign: 0 2px 0 rgb(59 47 20 / 0.35), 0 8px 14px rgb(59 47 20 / 0.22);
 }
 
 /* Three weights: regular, medium and semibold. Size does the rest. */
@@ -346,13 +196,13 @@
   }
 
   :focus-visible {
-    outline: 2px solid var(--trail);
+    outline: 2px solid var(--ink);
     outline-offset: 2px;
   }
 
   ::selection {
-    background: #ffd53d;
-    color: #17143a;
+    background: #f0b94d;
+    color: #12372a;
   }
 
   h1,
@@ -405,30 +255,33 @@
   }
 }
 
-/* A sheet pulled down from the pad, and the title on it. */
-@utility band-in {
+/* A torn edge that has just been laid down, and settles. */
+@utility edge-in {
   @media (prefers-reduced-motion: no-preference) {
-    animation: band-in 420ms var(--ease-out) backwards;
+    animation: edge-in 280ms var(--ease-out) backwards;
 
-    & h1 {
-      animation: title-in 420ms 60ms var(--ease-out) backwards;
+    /* Somebody going through pages by keyboard shouldn't wait for it. */
+    :root:has(a:focus-visible) & {
+      animation: none;
     }
   }
 }
 
-@keyframes band-in {
+@keyframes edge-in {
   from {
-    clip-path: inset(0 0 100% 0);
-  }
-  to {
-    clip-path: inset(0 0 0 0);
+    transform: translateY(-100%);
+    mask-position: calc(50% + 2.5em) 0;
   }
 }
 
-@keyframes title-in {
+/* What stands in for something slow. Most things are there before it shows. */
+@utility late {
+  animation: late 150ms 200ms ease-out backwards;
+}
+
+@keyframes late {
   from {
     opacity: 0;
-    transform: translateY(-0.25em);
   }
 }
 
@@ -514,9 +367,14 @@
 }
 
 /* Light falling on one place in a dark room. */
-@utility lamp {
-  background: linear-gradient(rgb(255 255 255 / 0.2), rgb(255 255 255 / 0.05));
-  clip-path: polygon(38% 0, 62% 0, 100% 100%, 0 100%);
+@utility beam {
+  background: radial-gradient(
+    closest-side,
+    rgb(240 220 160 / 0.2),
+    rgb(240 220 160 / 0.17) 54%,
+    rgb(240 220 160 / 0.07) 66%,
+    transparent
+  );
 }
 
 /* Headlines like a price in a shop window: narrow, heavy and close together. */
@@ -541,8 +399,8 @@
 
 /* A shadow that follows the torn edge, which a box shadow can't. */
 @utility paper-shadow {
-  filter: drop-shadow(0 1px 1px rgb(23 20 58 / 0.16))
-    drop-shadow(0 14px 18px rgb(23 20 58 / 0.16));
+  filter: drop-shadow(0 1px 1px rgb(59 47 20 / 0.2))
+    drop-shadow(0 14px 18px rgb(59 47 20 / 0.2));
 }
 
 /* Paper coming out of a printer, a line at a time. */
@@ -623,7 +481,7 @@
   scroll-margin-block: 7rem;
   outline: 3px solid var(--ink);
   outline-offset: 6px;
-  box-shadow: 0 0 0 6px #ffd53d;
+  box-shadow: 0 0 0 6px #f0b94d;
 
   /* Text starts at the edge of a section, so it gets some air. */
   @media (width >= 48rem) {
@@ -631,7 +489,7 @@
       outline-offset: 16px;
       box-shadow:
         0 0 0 10px var(--surface),
-        0 0 0 16px #ffd53d;
+        0 0 0 16px #f0b94d;
     }
 
     section&:not([data-pointed=""])::before {
@@ -702,12 +560,12 @@
 /* Chart paper: a printed grid, and holes for the wheels that pull it along. */
 @utility chart-paper {
   color-scheme: light;
-  --ink: #17143a;
-  --ink-soft: #3f5f4b;
-  --fail: #c8321f;
+  --ink: #12372a;
+  --ink-soft: #46553f;
+  --fail: #b3200f;
   --cell: 0.625rem;
-  --fine: rgb(54 150 92 / 0.16);
-  --bold: rgb(54 150 92 / 0.34);
+  --fine: rgb(140 112 50 / 0.16);
+  --bold: rgb(140 112 50 / 0.34);
   color: var(--ink);
   background:
     linear-gradient(90deg, var(--bold) 1px, transparent 1px) 0 0 /
@@ -715,7 +573,7 @@
     linear-gradient(90deg, var(--fine) 1px, transparent 1px) 0 0 / var(--cell)
       100%,
     linear-gradient(var(--fine) 1px, transparent 1px) 0 50% / 100% var(--cell),
-    #fbfdf3;
+    #fbf8ef;
   --hole: transparent 0.1875rem, #000 calc(0.1875rem + 0.5px);
   mask:
     radial-gradient(circle at 50% 0.5rem, var(--hole)) 0 0 / 1.25rem 51%

@@ -15,52 +15,63 @@ import {
   type ErrorComponentProps,
   type RouterHistory
 } from "@tanstack/react-router";
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, type ComponentType } from "react";
 import { Toaster } from "sonner";
 
 import { ApiError, describeError } from "../api/client";
-import { meQuery, workspacesQuery } from "../api/queries";
+import {
+  deploymentSourcesQuery,
+  endpointQuery,
+  endpointsQuery,
+  githubCatalogQuery,
+  incidentsQuery,
+  investigationQuery,
+  latestHealthQuery,
+  meQuery,
+  recentIncidentsQuery,
+  workspacesQuery
+} from "../api/queries";
 import { safeReturnTo } from "../auth/return-to";
 import { GithubConnectionPage } from "../pages/github/result";
 import { SignInPage } from "../pages/sign-in";
 import { Button, controlClass, secondaryClass } from "../ui/button";
 import { MessagePage } from "../ui/message-page";
+import { Skeleton } from "../ui/skeleton";
 import { createQueryClient } from "./query-client";
 
+/** A page that loads when it is opened, or a little before. */
+function later<Props extends object>(
+  load: () => Promise<ComponentType<Props>>
+) {
+  const loaded = async () => ({ default: await load() });
+  return Object.assign(lazy(loaded), { preload: () => void loaded() });
+}
+
 // Loaded after sign-in, so the first page stays small.
-const Shell = lazy(async () => ({
-  default: (await import("./shell")).Shell
-}));
-const LandingPage = lazy(async () => ({
-  default: (await import("../pages/landing/page")).LandingPage
-}));
-const OverviewPage = lazy(async () => ({
-  default: (await import("../pages/overview")).OverviewPage
-}));
-
-const IncidentsPage = lazy(async () => ({
-  default: (await import("../pages/incidents")).IncidentsPage
-}));
-const InvestigationPage = lazy(async () => ({
-  default: (await import("../pages/investigation/page")).InvestigationPage
-}));
-
-const EndpointsPage = lazy(async () => ({
-  default: (await import("../pages/endpoints/list")).EndpointsPage
-}));
-const EndpointPage = lazy(async () => ({
-  default: (await import("../pages/endpoints/detail")).EndpointPage
-}));
-
-const GithubPage = lazy(async () => ({
-  default: (await import("../pages/github/page")).GithubPage
-}));
-
-const loading = (
-  <p role="status" className="p-8 text-ink-soft">
-    Loading…
-  </p>
+const Shell = later(async () => (await import("./shell")).Shell);
+const LandingPage = later(
+  async () => (await import("../pages/landing/page")).LandingPage
 );
+const OverviewPage = later(
+  async () => (await import("../pages/overview")).OverviewPage
+);
+const IncidentsPage = later(
+  async () => (await import("../pages/incidents")).IncidentsPage
+);
+const InvestigationPage = later(
+  async () => (await import("../pages/investigation/page")).InvestigationPage
+);
+const EndpointsPage = later(
+  async () => (await import("../pages/endpoints/list")).EndpointsPage
+);
+const EndpointPage = later(
+  async () => (await import("../pages/endpoints/detail")).EndpointPage
+);
+const GithubPage = later(
+  async () => (await import("../pages/github/page")).GithubPage
+);
+
+const loading = <Skeleton title className="mx-auto max-w-7xl px-4 md:px-8" />;
 
 const text = (value: unknown) =>
   typeof value === "string" ? value : undefined;
@@ -139,6 +150,12 @@ const loadSession = (queryClient: QueryClient) =>
     queryClient.ensureQueryData(meQuery),
     queryClient.ensureQueryData(workspacesQuery)
   ]);
+
+/** Saves asking for what the API is certain to refuse. */
+const isMember = (queryClient: QueryClient, workspaceId: string) =>
+  queryClient
+    .getQueryData(workspacesQuery.queryKey)
+    ?.some(({ id }) => id === workspaceId) ?? false;
 
 const isSignedOut = (error: unknown) =>
   error instanceof ApiError && error.status === 401;
@@ -230,7 +247,7 @@ const workspaceRoute = createRoute({
   path: "/w/$workspaceId",
   component: function WorkspacePages() {
     return useWorkspace() ? (
-      <Suspense fallback={loading}>
+      <Suspense fallback={<Skeleton title />}>
         <Outlet />
       </Suspense>
     ) : (
@@ -256,6 +273,14 @@ function useWorkspace() {
 const overviewRoute = createRoute({
   getParentRoute: () => workspaceRoute,
   path: "/",
+  // Starts as soon as somebody points at a link here. Nothing waits for it.
+  loader: ({ context: { queryClient }, params: { workspaceId } }) => {
+    if (!isMember(queryClient, workspaceId)) return;
+    OverviewPage.preload();
+    void queryClient.prefetchQuery(endpointsQuery(workspaceId));
+    void queryClient.prefetchQuery(githubCatalogQuery(workspaceId));
+    void queryClient.prefetchQuery(recentIncidentsQuery(workspaceId));
+  },
   component: function Overview() {
     const workspace = useWorkspace();
     return workspace ? (
@@ -267,6 +292,12 @@ const overviewRoute = createRoute({
 const incidentsRoute = createRoute({
   getParentRoute: () => workspaceRoute,
   path: "/incidents",
+  // Starts as soon as somebody points at a link here. Nothing waits for it.
+  loader: ({ context: { queryClient }, params: { workspaceId } }) => {
+    if (!isMember(queryClient, workspaceId)) return;
+    IncidentsPage.preload();
+    void queryClient.prefetchInfiniteQuery(incidentsQuery(workspaceId));
+  },
   component: function Incidents() {
     const workspace = useWorkspace();
     return workspace ? (
@@ -280,6 +311,15 @@ const investigationRoute = createRoute({
   path: "/incidents/$incidentId",
   validateSearch: (search: Record<string, unknown>): { evidence?: string } =>
     typeof search.evidence === "string" ? { evidence: search.evidence } : {},
+  // Starts as soon as somebody points at a link here. Nothing waits for it.
+  loader: ({
+    context: { queryClient },
+    params: { workspaceId, incidentId }
+  }) => {
+    if (!isMember(queryClient, workspaceId)) return;
+    InvestigationPage.preload();
+    void queryClient.prefetchQuery(investigationQuery(workspaceId, incidentId));
+  },
   component: function Investigation() {
     const { workspaceId, incidentId } = investigationRoute.useParams();
     const { evidence } = investigationRoute.useSearch();
@@ -306,6 +346,13 @@ const investigationRoute = createRoute({
 const endpointsRoute = createRoute({
   getParentRoute: () => workspaceRoute,
   path: "/endpoints",
+  // Starts as soon as somebody points at a link here. Nothing waits for it.
+  loader: ({ context: { queryClient }, params: { workspaceId } }) => {
+    if (!isMember(queryClient, workspaceId)) return;
+    EndpointsPage.preload();
+    void queryClient.prefetchQuery(endpointsQuery(workspaceId));
+    void queryClient.prefetchQuery(recentIncidentsQuery(workspaceId));
+  },
   component: function Endpoints() {
     const workspace = useWorkspace();
     return workspace ? (
@@ -317,6 +364,21 @@ const endpointsRoute = createRoute({
 const endpointRoute = createRoute({
   getParentRoute: () => workspaceRoute,
   path: "/endpoints/$endpointId",
+  // Starts as soon as somebody points at a link here. Nothing waits for it.
+  loader: ({
+    context: { queryClient },
+    params: { workspaceId, endpointId }
+  }) => {
+    if (!isMember(queryClient, workspaceId)) return;
+    EndpointPage.preload();
+    void queryClient.prefetchQuery(endpointQuery(workspaceId, endpointId));
+    void queryClient.prefetchQuery(
+      latestHealthQuery(workspaceId, endpointId, 100)
+    );
+    void queryClient.prefetchQuery(
+      deploymentSourcesQuery(workspaceId, endpointId)
+    );
+  },
   component: function Endpoint() {
     const workspace = useWorkspace();
     const { endpointId } = endpointRoute.useParams();
@@ -333,6 +395,12 @@ const endpointRoute = createRoute({
 const githubRoute = createRoute({
   getParentRoute: () => workspaceRoute,
   path: "/github",
+  // Starts as soon as somebody points at a link here. Nothing waits for it.
+  loader: ({ context: { queryClient }, params: { workspaceId } }) => {
+    if (!isMember(queryClient, workspaceId)) return;
+    GithubPage.preload();
+    void queryClient.prefetchQuery(githubCatalogQuery(workspaceId));
+  },
   component: function Github() {
     const workspace = useWorkspace();
     return workspace ? (
@@ -393,6 +461,9 @@ export function createAppRouter(history?: RouterHistory) {
     context: { queryClient },
     defaultErrorComponent: LoadFailed,
     scrollRestoration: true,
+    defaultPreload: "intent",
+    // The queries decide how long something stays fresh.
+    defaultPreloadStaleTime: 0,
     ...(history ? { history } : {}),
     Wrap: ({ children }) => (
       <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>

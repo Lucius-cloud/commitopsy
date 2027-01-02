@@ -6,6 +6,7 @@ import { memo, useState, type PointerEvent } from "react";
 import type { Endpoint, HealthCheck, IncidentPage } from "../api/contracts";
 import { latestHealthQuery } from "../api/queries";
 import { ChartPaper, Trace } from "../paper/chart";
+import { DoorSign } from "../paper/door-sign";
 import { clock, dateTime } from "../ui/time";
 import { StateText } from "./endpoints/health";
 import { describeEndpoint } from "./endpoints/model";
@@ -81,7 +82,9 @@ export function Signals({
     limit
   );
   const moment =
-    pointed === null ? null : window.start + pointed * (window.end - window.start);
+    pointed === null
+      ? null
+      : window.start + pointed * (window.end - window.start);
 
   const point = (event: PointerEvent<HTMLElement>) => {
     const box = event.currentTarget.getBoundingClientRect();
@@ -96,7 +99,8 @@ export function Signals({
         {shown.map((endpoint, index) => {
           const health = results[index]!;
           const checks = health.data?.healthChecks ?? [];
-          const near = moment === null ? null : nearestCheck(checks, moment, window);
+          const near =
+            moment === null ? null : nearestCheck(checks, moment, window);
 
           return (
             <li key={endpoint.id} className="border-b border-line">
@@ -126,7 +130,11 @@ export function Signals({
                 </span>
                 <span
                   aria-hidden
-                  className={clsx("relative block", detailed ? "h-28" : "h-20", PLOT)}
+                  className={clsx(
+                    "relative block",
+                    detailed ? "h-28" : "h-20",
+                    PLOT
+                  )}
                   onPointerMove={point}
                   onPointerLeave={() => setPointed(null)}
                 >
@@ -146,12 +154,30 @@ export function Signals({
                     />
                   )}
                 </span>
-                <span className="min-h-6 md:col-start-3 md:text-right">
+                <span
+                  className={clsx(
+                    "min-h-6 md:col-start-3 md:text-right",
+                    detailed && "md:min-h-28"
+                  )}
+                >
+                  {detailed && health.data ? (
+                    <span className="block md:pb-2">
+                      <DoorSign
+                        state={describeEndpoint(
+                          endpoint,
+                          checks,
+                          health.dataUpdatedAt
+                        )}
+                      />
+                    </span>
+                  ) : null}
                   {near ? (
                     <span
                       className={clsx(
                         "text-sm",
-                        near.outcome === "healthy" ? "text-ink-soft" : "text-fail"
+                        near.outcome === "healthy"
+                          ? "text-ink-soft"
+                          : "text-fail"
                       )}
                     >
                       {near.outcome === "healthy"
@@ -159,7 +185,7 @@ export function Signals({
                         : describeCheck(near)}{" "}
                       at {clock(near.checkedAt)}
                     </span>
-                  ) : health.data ? (
+                  ) : health.data && detailed ? null : health.data ? (
                     <StateText
                       state={describeEndpoint(
                         endpoint,
@@ -178,12 +204,7 @@ export function Signals({
           );
         })}
       </ul>
-      <div
-        className={clsx(
-          "grid gap-x-8 pt-3 text-sm text-ink-soft",
-          columns
-        )}
-      >
+      <div className={clsx("grid gap-x-8 pt-3 text-sm text-ink-soft", columns)}>
         <p className={clsx("flex justify-between gap-4", PLOT)}>
           <span>
             {window.live
@@ -216,7 +237,9 @@ const Marks = memo(function Marks({
   endpointId: number;
 }) {
   const place = (moment: number) => ((moment - start) / (end - start)) * 100;
-  const inside = checks.filter(({ checkedAt }) => Date.parse(checkedAt) >= start);
+  const inside = checks.filter(
+    ({ checkedAt }) => Date.parse(checkedAt) >= start
+  );
   const healthy = inside.filter(({ outcome }) => outcome === "healthy");
   const slowest = Math.max(1, ...healthy.map(({ latencyMs }) => latencyMs));
 

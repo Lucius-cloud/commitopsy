@@ -15,6 +15,7 @@ import { Decision } from "./decision";
 import { EvidenceDetails } from "./details";
 import { associatedKeys, buildRows, limitRows, sourceAtFailure } from "./model";
 import { Folder } from "../../paper/folder";
+import { TurningSheet } from "../../paper/turning-sheet";
 import { IncidentReceipt } from "./incident-receipt";
 import { incidentPicture } from "./picture";
 import { incidentReceipt } from "./receipt";
@@ -28,7 +29,7 @@ import {
   type Finding
 } from "./wording";
 
-const SHOWN_ROWS = 8;
+const SHOWN_ROWS = 5;
 
 export function InvestigationPage({
   workspaceId,
@@ -182,7 +183,6 @@ function Report({
     <article className="pb-8 md:pb-10">
       <title>{`${title} – Commitopsy`}</title>
       <Landscape
-        area="incidents"
         span={span}
         draw={draw}
         player={{ label: "Rewind this incident", marks }}
@@ -225,7 +225,7 @@ function Report({
                   <p
                     className={
                       name === "Cause"
-                        ? "stamp mt-2 inline-block rounded-md border-[3px] border-fail px-3 py-1 text-xl font-semibold text-fail"
+                        ? "stamp mt-2 inline-block rounded-md border-[3px] border-ink px-3 py-1 text-xl font-semibold"
                         : "mt-1 text-xl font-semibold"
                     }
                   >
@@ -279,13 +279,14 @@ function Report({
               id="evidence-details"
               ref={details}
               aria-label="Selected evidence"
-              className={`${panelInset} scroll-my-4 border-t border-line py-6`}
+              className="scroll-my-4 border-t border-line"
             >
-              <EvidenceDetails
-                key={selected}
-                row={selectedRow ?? null}
-                investigation={investigation}
-              />
+              <TurningSheet page={selected} className={`${panelInset} py-6`}>
+                <EvidenceDetails
+                  row={selectedRow ?? null}
+                  investigation={investigation}
+                />
+              </TurningSheet>
             </section>
           </Folder>
 

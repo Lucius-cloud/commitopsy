@@ -14,8 +14,16 @@ export const clock = (value: Moment) => clockFormat.format(new Date(value));
 export const dateTime = (value: Moment) =>
   dateTimeFormat.format(new Date(value));
 
-export const timeZone = () =>
-  Intl.DateTimeFormat().resolvedOptions().timeZone;
+const dayFormat = new Intl.DateTimeFormat(undefined, {
+  weekday: "long",
+  day: "numeric",
+  month: "long",
+  year: "numeric"
+});
+/** Such as "Friday, 13 November 2026". */
+export const day = (value: Moment) => dayFormat.format(new Date(value));
+
+export const timeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 const UNITS = [
   ["day", 86_400],

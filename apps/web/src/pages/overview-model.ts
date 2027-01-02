@@ -5,13 +5,6 @@ import type {
   IncidentPage
 } from "../api/contracts";
 
-/** The colour of the overview. Nothing is claimed before it has loaded. */
-export const overviewArea = (recent: IncidentPage | undefined) =>
-  recent &&
-  (recent.incidents.some(({ status }) => status === "open")
-    ? "trouble"
-    : "calm");
-
 export interface Lane {
   /** gap: this kind of evidence is not being recorded. */
   state: "recorded" | "gap" | "quiet" | "failing";
@@ -151,7 +144,7 @@ export function remarks(
     ];
   }
   return [
-    "No open incidents. I’ll stay suspicious.",
+    "All quiet on record. I’ll stay suspicious.",
     "Quiet. Too quiet. Kidding, quiet is good.",
     "Nothing open. Go on, deploy on a Friday."
   ];
@@ -171,9 +164,8 @@ export function headline(
       : "Changes are recorded, but health isn’t";
   }
 
-  return changes.state === "gap"
-    ? "Health is recorded, but changes aren’t"
-    : "Health and changes are both being recorded";
+  // Whatever isn't recorded is said further down, with what to do about it.
+  return incidents?.title ?? "What’s being recorded";
 }
 
 export const SIGNAL_MINUTES = 45;

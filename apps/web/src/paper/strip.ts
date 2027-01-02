@@ -56,8 +56,8 @@ const WIDTH = 3;
 const VIEW_ANGLE = 26;
 const ROWS = 150;
 const COLUMNS = 14;
-const MARKER = "#ffd53d";
-const STAMP = "#d3231d";
+const MARKER = "#f0b94d";
+const STAMP = "#1f5240";
 
 const { clamp, damp, degToRad, lerp } = THREE.MathUtils;
 
@@ -111,8 +111,8 @@ export async function createStrip(
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(VIEW_ANGLE, 1, 1, 200);
 
-  // The yellow wall lights the paper from behind and below.
-  const sky = new THREE.HemisphereLight("#ffffff", "#fff0c9", 1.9);
+  // The wall lights the paper from behind and below.
+  const sky = new THREE.HemisphereLight("#ffffff", "#dfe6d2", 1.9);
   const key = new THREE.DirectionalLight("#ffffff", 1.7);
   key.position.set(-7, 9, 12);
   key.castShadow = true;
@@ -322,18 +322,18 @@ export async function createStrip(
     printer.add(mesh);
     return mesh;
   };
-  part(new RoundedBoxGeometry(4.3, 0.98, 2.1, 6, 0.2), "#0e0a45").position.set(
+  part(new RoundedBoxGeometry(4.3, 0.98, 2.1, 6, 0.2), "#d8c8a0").position.set(
     0,
     0.57,
     -0.3
   );
   // A lid that sits a little proud, and the lip the paper leaves by.
-  part(new RoundedBoxGeometry(4.0, 0.5, 0.3, 5, 0.1), "#171160").position.set(
+  part(new RoundedBoxGeometry(4.0, 0.5, 0.3, 5, 0.1), "#e6d9b8").position.set(
     0,
     0.74,
     0.72
   );
-  part(new THREE.BoxGeometry(3.5, 0.16, 0.7), "#07051f").position.set(
+  part(new THREE.BoxGeometry(3.5, 0.16, 0.7), "#1b241f").position.set(
     0,
     0.08,
     0.15
@@ -349,13 +349,13 @@ export async function createStrip(
   teeth.lineTo(1.7, 0.16);
   part(
     new THREE.ExtrudeGeometry(teeth, { depth: 0.03, bevelEnabled: false }),
-    "#c9ccd6",
+    "#cfcbbd",
     { roughness: 0.3, metalness: 0.35 }
   ).position.set(0, 0.02, 0.5);
 
-  const lampOn = new THREE.Color("#58e08a");
-  const lampBusy = new THREE.Color("#ffd53d");
-  const lamp = part(new THREE.SphereGeometry(0.055, 16, 12), "#0f3d22", {
+  const lampOn = new THREE.Color("#e9a63a");
+  const lampBusy = new THREE.Color("#fff1cf");
+  const lamp = part(new THREE.SphereGeometry(0.055, 16, 12), "#4a3410", {
     emissive: lampOn,
     emissiveIntensity: 1.5
   });
@@ -364,8 +364,8 @@ export async function createStrip(
 
   const wallShape = new THREE.PlaneGeometry(80, 80);
   const wallMaterial = new THREE.ShadowMaterial({
-    color: "#7a4b00",
-    opacity: 0.34
+    color: "#020d08",
+    opacity: 0.5
   });
   const wall = new THREE.Mesh(wallShape, wallMaterial);
   wall.position.z = -1.5;

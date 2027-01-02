@@ -47,6 +47,8 @@ export interface FieldScene {
   setPointer(point: { x: number; y: number } | null): void;
   /** Sends a wave through the ground from a point like the pointer's. */
   strike(point: { x: number; y: number }): void;
+  /** The same from a place on the ground. */
+  ring(place: { column: number; row: number }): void;
   setVisible(visible: boolean): void;
   dispose(): void;
 }
@@ -215,8 +217,8 @@ export function createField(
 
     colors.post.set(token("post"));
     colors.high.set(token("post-high"));
-    // On a dark page the text colours would look washed out on a solid shape.
-    colors.trail.set(night ? "#3f7dff" : token("trail"));
+    // Solid shapes need a stronger blue than text on a dark page does.
+    colors.trail.set(token("suspect"));
     colors.fail.set(token("post-fail"));
     floorColor.color.copy(colors.post).multiplyScalar(0.25);
     fog.color.set(token("surface"));
@@ -485,9 +487,6 @@ export function createField(
     wake();
   });
   theme.observe(document.documentElement, { attributeFilter: ["data-theme"] });
-  // The sheet it is drawn on can change its colour.
-  const sheet = canvas.closest("[data-sheet]");
-  if (sheet) theme.observe(sheet, { attributeFilter: ["data-area"] });
 
   return {
     setShape: (next) => {
@@ -512,6 +511,14 @@ export function createField(
       ray.setFromCamera(new THREE.Vector2(x, y), camera);
       if (!ray.ray.intersectPlane(ground, point)) return;
       waves = [...waves.slice(-2), { x: point.x, z: point.z, age: 0 }];
+      wake();
+    },
+    ring: ({ column, row }) => {
+      if (still) return;
+      waves = [
+        ...waves.slice(-2),
+        { x: place.x(column), z: place.z(row), age: 0 }
+      ];
       wake();
     },
     setVisible: (next) => {

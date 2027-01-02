@@ -41,6 +41,56 @@ function engrave(text: string) {
   return plate;
 }
 
+/** What is left of a polygon on one side of a line along an axis. */
+const cut = (
+  shape: Point[],
+  axis: 0 | 1,
+  edge: number,
+  keep: 1 | -1
+): Point[] =>
+  shape.flatMap((here, index) => {
+    const before = shape.at(index - 1)!;
+    const inside = (point: Point) => (point[axis] - edge) * keep >= 0;
+    if (inside(here) === inside(before)) return inside(here) ? [here] : [];
+    const share = (edge - before[axis]) / (here[axis] - before[axis]);
+    const crossing: Point = [
+      lerp(before[0], here[0], share),
+      lerp(before[1], here[1], share)
+    ];
+    return inside(here) ? [crossing, here] : [crossing];
+  });
+type Point = [number, number];
+
+/** How a pane breaks when it is hit at [0, 0]. Always the same way. */
+function shatter(left: number, right: number, bottom: number, top: number) {
+  const SPOKES = 11;
+  const RINGS = [0, 0.34, 0.95, 5];
+  const at = (spoke: number, ring: number): Point => {
+    const wobble = Math.sin((spoke % SPOKES) * 12.9 + ring * 4.1);
+    const angle = ((spoke + wobble * 0.3) / SPOKES) * Math.PI * 2;
+    const reach = RINGS[ring]! * (1 + wobble * 0.22);
+    return [Math.cos(angle) * reach, Math.sin(angle) * reach];
+  };
+  return Array.from({ length: SPOKES }, (_, spoke) =>
+    [1, 2, 3].map((ring) => {
+      const corners: Point[] = [
+        at(spoke, ring - 1),
+        at(spoke, ring),
+        at(spoke + 1, ring),
+        ...(ring > 1 ? [at(spoke + 1, ring - 1)] : [])
+      ];
+      return cut(
+        cut(cut(cut(corners, 0, left, 1), 0, right, -1), 1, bottom, 1),
+        1,
+        top,
+        -1
+      );
+    })
+  )
+    .flat()
+    .filter(({ length }) => length > 2);
+}
+
 /** Rejects when the browser can't provide WebGL, or only a slow one. */
 export async function createRecorder(
   canvas: HTMLCanvasElement,
@@ -65,7 +115,7 @@ export async function createRecorder(
 
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(VIEW_ANGLE, 1, 1, 100);
-  const sky = new THREE.HemisphereLight("#ffffff", "#c9f2d4", 1.9);
+  const sky = new THREE.HemisphereLight("#ffffff", "#efe2c2", 1.9);
   const key = new THREE.DirectionalLight("#ffffff", 2);
   key.castShadow = true;
   key.shadow.mapSize.set(2048, 1024);
@@ -80,34 +130,34 @@ export async function createRecorder(
     return made;
   };
   const shell = material({
-    color: "#231b86",
+    color: "#15402f",
     roughness: 0.34,
     clearcoat: 0.8,
     clearcoatRoughness: 0.2
   });
-  const dark = material({ color: "#15122f", roughness: 0.6 });
+  const dark = material({ color: "#0a1f17", roughness: 0.6 });
   const metal = material({
-    color: "#d3d6e6",
+    color: "#dcd8c9",
     metalness: 0.3,
     roughness: 0.3,
     clearcoat: 1
   });
   const brass = material({
-    color: "#f0ac22",
+    color: "#d99a2e",
     metalness: 0.35,
     roughness: 0.28,
     clearcoat: 1
   });
-  const yellow = material({
-    color: "#ffcb2d",
+  const cap = material({
+    color: "#e9a63a",
     roughness: 0.35,
     clearcoat: 1,
     clearcoatRoughness: 0.15
   });
-  const blank = material({ color: "#f4f8ea", roughness: 0.9 });
+  const blank = material({ color: "#fbf8ef", roughness: 0.9 });
   const glass = material({
-    color: "#ffd53d",
-    emissive: "#ffd53d",
+    color: "#f0b94d",
+    emissive: "#f0b94d",
     emissiveIntensity: 0.5,
     roughness: 0.2
   });
@@ -196,7 +246,7 @@ export async function createRecorder(
   );
   const button = add(
     new THREE.SphereGeometry(0.36, 40, 20, 0, Math.PI * 2, 0, Math.PI / 2),
-    yellow,
+    cap,
     [2.3, -1.3, 1.28]
   );
   turned(button);
@@ -253,6 +303,115 @@ export async function createRecorder(
   const nib = add(new THREE.ConeGeometry(0.07, 0.26, 20), dark, [0, 0, 0]);
   nib.geometry.rotateX(-Math.PI / 2);
 
+  // The glass in front of it all. It lasts exactly as long as the service.
+  const PANE = { width: 3, height: 2.1, x: 0.95, z: 1.5 };
+  const HIT = { x: 0.1, y: 0.25 };
+  for (const side of [1, -1]) {
+    add(new RoundedBoxGeometry(3.14, 0.07, 0.4, 2, 0.03), brass, [
+      PANE.x,
+      (side * (PANE.height + 0.06)) / 2,
+      1.33
+    ]);
+  }
+  const clear = material({
+    color: "#f4fbf2",
+    transparent: true,
+    opacity: 0.16,
+    roughness: 0.05,
+    clearcoat: 1,
+    side: THREE.DoubleSide,
+    depthWrite: false
+  });
+  const flying = clear.clone();
+  const glint = new THREE.MeshBasicMaterial({
+    color: "#ffffff",
+    transparent: true,
+    opacity: 0.2,
+    depthWrite: false
+  });
+  const split = new THREE.LineBasicMaterial({
+    color: "#ffffff",
+    transparent: true,
+    opacity: 0.9
+  });
+  disposables.push(flying, glint, split);
+  const pane = new THREE.Group();
+  const shards = new THREE.Group();
+  pane.position.set(PANE.x, 0, PANE.z);
+  shards.position.set(PANE.x + HIT.x, HIT.y, PANE.z);
+  shards.visible = false;
+  machine.add(pane, shards);
+  const unshaded = (mesh: THREE.Mesh) => {
+    mesh.castShadow = mesh.receiveShadow = false;
+    return mesh;
+  };
+  unshaded(
+    add(
+      new THREE.PlaneGeometry(PANE.width, PANE.height),
+      clear,
+      [0, 0, 0],
+      pane
+    )
+  );
+  // Two slanted strips of light, or nobody would know that there is glass.
+  for (const [x, wide] of [
+    [0.62, 0.34],
+    [1.02, 0.1]
+  ] as const) {
+    const strip = new THREE.PlaneGeometry(wide, PANE.height);
+    strip.applyMatrix4(new THREE.Matrix4().makeShear(0, 0, 0.35, 0, 0, 0));
+    unshaded(add(strip, glint, [x, 0, 0.01], pane));
+  }
+  const pieces = shatter(
+    -PANE.width / 2 - HIT.x,
+    PANE.width / 2 - HIT.x,
+    -PANE.height / 2 - HIT.y,
+    PANE.height / 2 - HIT.y
+  );
+  const cracks = new THREE.LineSegments(
+    new THREE.BufferGeometry().setFromPoints(
+      pieces.flatMap((corners) =>
+        corners.flatMap(([x, y], index) => {
+          const [nextX, nextY] = corners[(index + 1) % corners.length]!;
+          return [
+            new THREE.Vector3(x, y, 0.012),
+            new THREE.Vector3(nextX, nextY, 0.012)
+          ];
+        })
+      )
+    ),
+    split
+  );
+  cracks.position.set(HIT.x, HIT.y, 0);
+  cracks.visible = false;
+  pane.add(cracks);
+  disposables.push(cracks.geometry);
+  const flights = pieces.map((corners, index) => {
+    const x = corners.reduce((sum, corner) => sum + corner[0], 0);
+    const y = corners.reduce((sum, corner) => sum + corner[1], 0);
+    const middle: Point = [x / corners.length, y / corners.length];
+    const geometry = new THREE.BufferGeometry().setFromPoints(
+      corners.map(
+        (corner) =>
+          new THREE.Vector3(corner[0] - middle[0], corner[1] - middle[1], 0)
+      )
+    );
+    geometry.setIndex(
+      corners.slice(2).flatMap((_, third) => [0, third + 1, third + 2])
+    );
+    geometry.computeVertexNormals();
+    return {
+      mesh: unshaded(add(geometry, flying, [0, 0, 0], shards)),
+      middle,
+      spin: Math.sin(index * 7.3) * 5
+    };
+  });
+  const FALL = 0.9;
+  /** Seconds since it broke. */
+  let fallen = FALL;
+  /** How far above its place a new pane still is. */
+  let lifted = 0;
+
   // ---------------------------------------------------------------------------
   // The paper, from the left edge of the page to the roll
   // ---------------------------------------------------------------------------
@@ -273,7 +432,7 @@ export async function createRecorder(
 
   const wallShape = new THREE.PlaneGeometry(200, 200);
   const wallMaterial = new THREE.ShadowMaterial({
-    color: "#0b4a2c",
+    color: "#3b2f14",
     opacity: 0.34
   });
   const wall = new THREE.Mesh(wallShape, wallMaterial);
@@ -340,10 +499,27 @@ export async function createRecorder(
     machine.position.y = Math.sin(clock * 90) * shake * 0.012;
 
     const bad = phase === "failing" || phase === "open";
-    glass.color.set(bad ? "#ff3b24" : "#ffd53d");
+    glass.color.set(bad ? "#ff3b24" : "#f0b94d");
     glass.emissive.copy(glass.color);
     glass.emissiveIntensity = bad ? 1.1 : 0.5;
     lamp.scale.setScalar(bad ? 1.15 : 1);
+
+    pane.position.y = lifted;
+    shards.visible = fallen < FALL;
+    if (!shards.visible) return;
+    flying.opacity = 0.5 * (1 - smoothstep(fallen, FALL * 0.55, FALL));
+    for (const { mesh, middle, spin } of flights) {
+      mesh.position.set(
+        middle[0] * (1 + fallen * 0.9),
+        middle[1] * (1 + fallen * 0.5) - 4.2 * fallen * fallen,
+        fallen * (0.5 + Math.abs(spin) * 0.12)
+      );
+      mesh.rotation.set(
+        spin * fallen,
+        spin * 0.6 * fallen,
+        spin * 0.3 * fallen
+      );
+    }
   };
 
   const draw = () => {
@@ -375,7 +551,18 @@ export async function createRecorder(
       phase = tape.phase;
       until = clock + LISTENING;
       if (phase === "open") ringing = 1.1;
+      // One crack for one failed check. The second one is an incident.
+      cracks.visible = phase === "failing";
+      if (phase === "open") {
+        pane.visible = false;
+        fallen = 0;
+      } else if (!pane.visible && !isMoving(phase)) {
+        pane.visible = true;
+        lifted = 1.6;
+      }
     }
+    fallen += delta;
+    lifted = damp(lifted, 0, 7, delta);
     const listening = isMoving(phase) || clock < until;
     speed = damp(speed, listening ? 1 : 0, listening ? 7 : 2.4, delta);
     if (!listening && speed < 0.02) speed = 0;

@@ -8,8 +8,9 @@ import type { IncidentPage, Workspace } from "../api/contracts";
 import { incidentsQuery } from "../api/queries";
 import { Button } from "../ui/button";
 import { PageHeader } from "../ui/page";
+import { Skeleton } from "../ui/skeleton";
 import { Suspect } from "../ui/suspect";
-import { dateTime, duration } from "../ui/time";
+import { clock, dateTime, day, duration } from "../ui/time";
 import { Landscape, type Picture } from "./landscape";
 import {
   incidentsLandscape,
@@ -41,11 +42,7 @@ export function IncidentsPage({ workspace }: { workspace: Workspace }) {
   return (
     <div className="pb-10 md:pb-16">
       <title>{`Incidents – ${workspace.name} – Commitopsy`}</title>
-      <Landscape
-        area="incidents"
-        span={incidents ? span : undefined}
-        draw={draw}
-      >
+      <Landscape span={incidents ? span : undefined} draw={draw}>
         <PageHeader title="Incidents">
           Two failed health checks in a row open an incident. Open one to see
           what changed before it.
@@ -54,9 +51,7 @@ export function IncidentsPage({ workspace }: { workspace: Workspace }) {
 
       {incidents === undefined ? (
         query.isError ? null : (
-          <p role="status" className="py-10 text-ink-soft">
-            Loading…
-          </p>
+          <Skeleton className="pt-10" />
         )
       ) : incidents.length === 0 ? (
         <div className="flex items-end gap-6 pt-10 md:pt-14">
@@ -73,19 +68,32 @@ export function IncidentsPage({ workspace }: { workspace: Workspace }) {
           </div>
         </div>
       ) : (
-        <ul
+        <div
           data-guide="incident-list"
-          className={`${billsClass} relative mt-10 md:mt-14 md:gap-5`}
+          className="relative mt-10 grid gap-12 md:mt-14 md:gap-16"
         >
-          {incidents.map((incident) => (
-            <LedgerRow
-              key={incident.id}
-              incident={incident}
-              workspaceId={workspace.id}
-              longest={longest}
-            />
+          {byDay(incidents).map(([name, group]) => (
+            <section
+              key={name}
+              aria-label={name}
+              className="grid gap-x-8 gap-y-4 @min-[62rem]:grid-cols-[13rem_minmax(0,1fr)]"
+            >
+              <h2 className="text-xl font-semibold text-balance @min-[62rem]:pt-5">
+                {name}
+              </h2>
+              <ul className={billsClass}>
+                {group.map((incident) => (
+                  <LedgerRow
+                    key={incident.id}
+                    incident={incident}
+                    workspaceId={workspace.id}
+                    longest={longest}
+                  />
+                ))}
+              </ul>
+            </section>
           ))}
-        </ul>
+        </div>
       )}
 
       {query.isError ? (
@@ -151,6 +159,20 @@ function incidentsPicture(incidents: Incident[], now: number) {
   return { span: { start: now - 1, end: now }, draw: () => picture };
 }
 
+/** What is still open comes first, and then a group for each day. */
+export function byDay(incidents: Incident[]) {
+  const groups = new Map<string, Incident[]>();
+  for (const incident of incidents.toSorted(
+    (left, right) =>
+      Number(right.status === "open") - Number(left.status === "open")
+  )) {
+    const name =
+      incident.status === "open" ? "Still open" : day(incident.startedAt);
+    groups.set(name, [...(groups.get(name) ?? []), incident]);
+  }
+  return [...groups];
+}
+
 /** Null while the incident is open. */
 const lasted = ({ status, startedAt, recoveredAt }: Incident) =>
   status === "open" || !recoveredAt
@@ -204,7 +226,7 @@ function LedgerRow({
               dateTime={startedAt}
               className="mt-1 block font-print text-sm text-print/75"
             >
-              {dateTime(startedAt)}
+              {open ? dateTime(startedAt) : clock(startedAt)}
             </time>
             {open || length !== null ? (
               <span

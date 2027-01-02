@@ -56,7 +56,7 @@ describe("sessions", () => {
 
   it("explains an expired session and forgets the cached account", async () => {
     const { router, api } = open("/", replies());
-    await screen.findByRole("heading", { level: 1, name: /both being recorded/ });
+    await screen.findByRole("heading", { level: 1, name: "No open incidents" });
 
     Object.assign(api, signedOut);
     api[`GET ${base}/incidents`] = [401, { error: "unauthorized" }];
@@ -91,7 +91,9 @@ describe("sessions", () => {
     await user.click(leave);
 
     // Back on the public page, without a second page to sign in from.
-    await screen.findByRole("heading", { name: "Production broke. We kept the receipts." });
+    await screen.findByRole("heading", {
+      name: "Production broke. We kept the receipts."
+    });
     expect(router.state.location.pathname).toBe("/");
     expect(calls).toContain("POST /api/auth/sign-out");
     expect(screen.queryByText(/session ended/)).not.toBeInTheDocument();
@@ -154,7 +156,9 @@ describe("overview", () => {
   it("offers owners a way to connect GitHub", async () => {
     open("/", replies(empty));
 
-    await screen.findByRole("heading", { name: "Nothing is being recorded yet" });
+    await screen.findByRole("heading", {
+      name: "Nothing is being recorded yet"
+    });
     expect(
       screen.getByRole("button", { name: "Connect GitHub" })
     ).toBeInTheDocument();
@@ -240,7 +244,12 @@ describe("overview", () => {
   it.each([
     [
       "everything is recorded",
-      { [`GET ${ENDPOINT}/deployment-sources`]: [200, { deploymentSources: [source()] }] }
+      {
+        [`GET ${ENDPOINT}/deployment-sources`]: [
+          200,
+          { deploymentSources: [source()] }
+        ]
+      }
     ],
     [
       "it can’t tell",
@@ -248,19 +257,27 @@ describe("overview", () => {
     ],
     [
       "the person is a member",
-      { "GET /api/workspaces": [200, { workspaces: [workspace({ role: "member" })] }] }
+      {
+        "GET /api/workspaces": [
+          200,
+          { workspaces: [workspace({ role: "member" })] }
+        ]
+      }
     ]
-  ] as Array<[string, Replies]>)("leaves the first steps out when %s", async (_, over) => {
-    const { router } = open("/", replies(over));
+  ] as Array<[string, Replies]>)(
+    "leaves the first steps out when %s",
+    async (_, over) => {
+      const { router } = open("/", replies(over));
 
-    await screen.findByText("Checking 1 endpoint");
-    await vi.waitFor(() =>
-      expect(router.options.context.queryClient.isFetching()).toBe(0)
-    );
-    expect(
-      screen.queryByRole("region", { name: "Set up your first case" })
-    ).not.toBeInTheDocument();
-  });
+      await screen.findByText("Checking 1 endpoint");
+      await vi.waitFor(() =>
+        expect(router.options.context.queryClient.isFetching()).toBe(0)
+      );
+      expect(
+        screen.queryByRole("region", { name: "Set up your first case" })
+      ).not.toBeInTheDocument();
+    }
+  );
 
   it("names the endpoints that are failing", async () => {
     open(
@@ -323,7 +340,9 @@ describe("overview", () => {
 
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent(/role in this workspace/);
-    expect(await screen.findByText("Connected to northwind")).toBeInTheDocument();
+    expect(
+      await screen.findByText("Connected to northwind")
+    ).toBeInTheDocument();
 
     api[`GET ${base}/endpoints`] = replies()[`GET ${base}/endpoints`]!;
     await user.click(within(alert).getByRole("button"));
@@ -386,7 +405,10 @@ describe("investigation", () => {
   const path = `/w/${WORKSPACE_ID}/incidents/7`;
 
   it("separates what is linked from what is unknown", async () => {
-    open(path, replies({ [INVESTIGATION]: [200, { investigation: investigation() }] }));
+    open(
+      path,
+      replies({ [INVESTIGATION]: [200, { investigation: investigation() }] })
+    );
 
     await screen.findByRole("heading", {
       level: 1,
@@ -436,7 +458,10 @@ describe("investigation", () => {
   it("does not turn an unsafe address into a link", async () => {
     const evidence = investigation();
     evidence.workflowEvidence.runs[0]!.htmlUrl = "javascript:alert(1)";
-    open(path, replies({ [INVESTIGATION]: [200, { investigation: evidence }] }));
+    open(
+      path,
+      replies({ [INVESTIGATION]: [200, { investigation: evidence }] })
+    );
 
     await screen.findByText("The trail");
     expect(
@@ -457,7 +482,10 @@ describe("investigation", () => {
         reason: "no_deployment_mapping"
       }
     });
-    open(path, replies({ [INVESTIGATION]: [200, { investigation: evidence }] }));
+    open(
+      path,
+      replies({ [INVESTIGATION]: [200, { investigation: evidence }] })
+    );
 
     await screen.findByText(/No workflow runs or deployments were recorded/);
     expect(screen.getByText(/had no deployment source/)).toBeInTheDocument();

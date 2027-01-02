@@ -1,8 +1,6 @@
 import clsx from "clsx";
 import type { ReactNode } from "react";
 
-import { Band, type Area } from "./band";
-
 /** A raised area. Trails inside it are drawn on the same ground. */
 export const panelClass =
   "overflow-hidden rounded-xl border border-line bg-raised [--trail-ground:var(--raised)]";
@@ -11,21 +9,11 @@ export const panelInset = "px-5 md:px-6";
 export const rowsClass = "border-t border-line [&>li:last-child]:border-b-0";
 
 /** The top of a page that has no landscape. */
-export const PageTop = ({
-  area,
-  children
-}: {
-  area: Area;
-  children: ReactNode;
-}) => (
-  <Band area={area}>
-    <div className="mx-auto max-w-7xl px-4 pt-8 pb-8 md:px-8 md:pt-12 md:pb-10">
-      {children}
-    </div>
-  </Band>
+export const PageTop = ({ children }: { children: ReactNode }) => (
+  <div className="pt-10 pb-8 md:pt-16 md:pb-10">{children}</div>
 );
 
-/** What comes right after the top, which already closes with an edge. */
+/** What comes right after the top, which needs no line to part it. */
 export const afterTop = "*:first:border-t-0";
 
 /** A part of a page, with its name beside it on wide screens. */
@@ -46,7 +34,7 @@ export function Section({
   return (
     <section
       aria-labelledby={id}
-      className="grid gap-x-12 gap-y-6 border-t border-line py-10 md:py-14 @min-[62rem]:grid-cols-[17rem_minmax(0,1fr)]"
+      className="grid gap-x-12 gap-y-6 border-t border-line py-12 md:py-16 @min-[62rem]:grid-cols-[17rem_minmax(0,1fr)]"
     >
       <div>
         <h2 id={id} className="text-xl font-semibold wrap-anywhere">

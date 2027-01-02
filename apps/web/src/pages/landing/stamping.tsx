@@ -202,7 +202,7 @@ function Ink({ word, x, y, turn }: Mark) {
 
   useEffect(() => {
     let gone = false;
-    printStamp(word, "#c91f19")
+    printStamp(word, "#e9a63a")
       .then((print) => {
         if (gone || !place.current) return;
         print.className = "size-full";

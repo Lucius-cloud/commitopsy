@@ -1,5 +1,6 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
 import clsx from "clsx";
+import { X } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
 import { describeError } from "../../api/client";
@@ -21,6 +22,13 @@ export function StateText({ state: { kind, text } }: { state: EndpointState }) {
         !["failing", "healthy"].includes(kind) && "text-ink-soft"
       )}
     >
+      {kind === "failing" ? (
+        <X
+          aria-hidden
+          strokeWidth={3}
+          className="mr-1 inline size-[1em] align-[-0.125em]"
+        />
+      ) : null}
       {text}
     </span>
   );
@@ -130,15 +138,15 @@ const Needle = () => (
       <span
         key={place}
         className={clsx(
-          "absolute right-3 size-2 rounded-full bg-[#9a9dba] shadow-[inset_0_-1px_1px_rgb(23_20_58/0.5)] md:right-6",
+          "absolute right-3 size-2 rounded-full bg-[#a9a58f] shadow-[inset_0_-1px_1px_rgb(10_31_23/0.5)] md:right-6",
           place
         )}
       />
     ))}
     {/* As far down as the line the needle rests on. */}
-    <span className="absolute top-[calc((100%-2rem)*0.7+1rem)] right-4 h-1 w-14 -translate-y-1/2 rounded-full bg-[#9a9dba] md:right-7 md:w-25">
+    <span className="absolute top-[calc((100%-2rem)*0.7+1rem)] right-4 h-1 w-14 -translate-y-1/2 rounded-full bg-[#a9a58f] md:right-7 md:w-25">
       <span className="absolute top-1/2 -left-1 size-2.5 -translate-y-1/2 rounded-full bg-pupil" />
-      <span className="absolute top-1/2 right-0 size-5 translate-x-1/2 -translate-y-1/2 rounded-full border-4 border-[#d3d6e6] bg-pupil md:size-7 md:border-[6px]" />
+      <span className="absolute top-1/2 right-0 size-5 translate-x-1/2 -translate-y-1/2 rounded-full border-4 border-[#dcd8c9] bg-pupil md:size-7 md:border-[6px]" />
     </span>
   </span>
 );

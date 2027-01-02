@@ -8,8 +8,8 @@ export interface Printed {
 
 const WIDTH = 1024;
 const MARGIN = 84;
-const PAPER = "#fdfdfb";
-const PRINT = "#17151b";
+const PAPER = "#fbf8ef";
+const PRINT = "#1b241f";
 export const TEETH = 34;
 const TOOTH = 14;
 /** Blank paper after the last line, which rolls up. */

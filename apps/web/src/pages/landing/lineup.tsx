@@ -3,9 +3,9 @@ import { useEffect, useRef, useState } from "react";
 
 import { Button, controlClass, secondaryClass } from "../../ui/button";
 import { Suspect, type SuspectKind } from "../../ui/suspect";
-import { Teeth } from "../../ui/teeth";
 import { useArrival } from "../../ui/use-arrival";
 import { speakingTime, Words } from "../../ui/words";
+import { Flashlight } from "./flashlight";
 
 interface Person {
   name: string;
@@ -74,7 +74,7 @@ const SUSPECTS: Person[] = [
 ];
 
 const TALLEST = 15;
-/** The chart begins below the lamp. */
+/** The chart begins below the heading. */
 const height = (before: number | null) =>
   before === null ? 45 : (1 - before / TALLEST) * 84;
 const LINES = [0, 3, 6, 9, 12];
@@ -115,8 +115,7 @@ export function Lineup() {
       data-theme="dark"
       className="scroll-mt-16"
     >
-      <div className="carbon relative overflow-clip">
-        <Teeth className="bg-green-copy" />
+      <div className="night relative overflow-clip">
         <div className="mx-auto max-w-7xl px-4 py-20 md:px-8 md:py-28">
           <h2 id="suspects-title" className="poster text-poster">
             Who broke checkout?
@@ -129,6 +128,7 @@ export function Lineup() {
           <div className="mt-10 grid gap-x-16 gap-y-10 lg:grid-cols-[minmax(0,1fr)_23rem]">
             <div>
               <div className="relative h-88 border-b-2 border-ink-soft md:h-[28rem]">
+                <Flashlight on={chosen ?? 2} />
                 <div aria-hidden className="absolute inset-0">
                   {LINES.map((minute) => (
                     <div
@@ -157,15 +157,6 @@ export function Lineup() {
                 </div>
 
                 <ul className="absolute inset-y-0 right-0 left-12 grid grid-cols-5 md:left-32">
-                  {/* The lamp swings to whoever is being questioned. */}
-                  <li
-                    aria-hidden
-                    className={clsx(
-                      "lamp pointer-events-none absolute inset-y-0 left-0 w-1/5 transition-[translate,opacity] duration-300 ease-out",
-                      chosen === null ? "opacity-0" : "opacity-100"
-                    )}
-                    style={{ translate: `${(chosen ?? 2) * 100}% 0` }}
-                  />
                   {SUSPECTS.map(
                     ({ name, kind, linked, before, says }, index) => (
                       <li key={name} className="relative overflow-y-clip">
@@ -183,7 +174,7 @@ export function Lineup() {
                               !arrived && "motion-safe:translate-y-full",
                               chosen !== null &&
                                 chosen !== index &&
-                                "opacity-45"
+                                "opacity-45 group-hover:opacity-100"
                             )}
                             style={{
                               transitionDelay: arrived
@@ -269,7 +260,7 @@ export function Lineup() {
                     <Cut />
                     {accused ? (
                       <>
-                        <p className="stamp mt-1 inline-block rounded-md border-[3px] border-stamp px-3 py-1 text-xl font-semibold text-stamp">
+                        <p className="stamp mt-1 inline-block rounded-md border-[3px] border-ink px-3 py-1 text-xl font-semibold">
                           Not established
                         </p>
                         <p className="mt-4">{suspect.accused}</p>
@@ -337,8 +328,8 @@ const Mugshot = ({ suspect: { name, kind, linked } }: { suspect: Person }) => (
     aria-hidden
     className="photo-drop absolute -top-12 -right-2 w-24 rotate-6 bg-paper p-2 pb-1 shadow-float md:-top-20 md:-right-8 md:w-32"
   >
-    <div className="overflow-hidden bg-[#0d0b1e]">
-      <div className="develop flex aspect-square items-end justify-center bg-[repeating-linear-gradient(#cfd3ea_0_18%,#b3b8dc_18%_20%)] px-[18%]">
+    <div className="overflow-hidden bg-night">
+      <div className="develop flex aspect-square items-end justify-center bg-[repeating-linear-gradient(#d9cda9_0_18%,#bfb083_18%_20%)] px-[18%]">
         <Suspect
           kind={kind}
           linked={linked}

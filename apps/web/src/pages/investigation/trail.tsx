@@ -9,6 +9,7 @@ import {
   type Axis,
   type EvidenceRow
 } from "./model";
+import { Silk } from "./silk";
 
 export const HEALTH_KEY = "health";
 
@@ -73,7 +74,9 @@ export function Trail({
               <RowButton
                 label={rowLabel(row)}
                 note={rowNote(row)}
-                pressed={selected === undefined ? undefined : selected === row.key}
+                pressed={
+                  selected === undefined ? undefined : selected === row.key
+                }
                 onClick={() => onSelect(row.key)}
               >
                 <Mark row={row} axis={axis} strong={associated.has(row.key)} />
@@ -116,22 +119,16 @@ export function Trail({
               const source = rows[from]!;
               // Where the run's own line is nearest to the deployment.
               const joint = Math.min(at, source.end ?? at);
-              const left = axis.position(joint);
 
               return (
-                <div
+                <Silk
                   key={`${from}-${to}`}
-                  className={clsx(
-                    "absolute rounded-tr-lg border-t-[2.5px] border-r-[2.5px] border-trail",
-                    !exact && "border-dashed",
-                    joint === at && "rounded-none border-t-0"
-                  )}
-                  style={{
-                    left: percent(left),
-                    width: percent(axis.position(at) - left),
-                    top: `calc(var(--row) * ${from} + var(--mid))`,
-                    height: `calc(var(--row) * ${to - from})`
-                  }}
+                  from={axis.position(joint)}
+                  to={axis.position(at)}
+                  top={`calc(var(--row) * ${from} + var(--mid))`}
+                  height={`calc(var(--row) * ${to - from})`}
+                  exact={exact}
+                  tight={[source.key, rows[to]!.key].includes(selected ?? "")}
                 />
               );
             })}
@@ -188,7 +185,9 @@ function RowButton({
       onClick={onClick}
       className={clsx(
         "relative flex h-(--row) w-full items-start border-t border-line text-left",
-        pressed ? "bg-hover" : "bg-(--trail-ground,var(--surface)) hover:bg-hover"
+        pressed
+          ? "bg-hover"
+          : "bg-(--trail-ground,var(--surface)) hover:bg-hover"
       )}
     >
       <span
@@ -257,7 +256,8 @@ function Mark({
     left: percent(left),
     width: percent(axis.position(end) - left)
   };
-  const dot = "absolute top-(--mid) size-3 -translate-1/2 rounded-full border-2";
+  const dot =
+    "absolute top-(--mid) size-3 -translate-1/2 rounded-full border-2";
   const colour = strong ? "border-trail" : "border-line-strong";
 
   return (
